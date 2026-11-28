@@ -62,5 +62,7 @@ const bookingSchema = new Schema({
 // We handle this via application logic using transactions and atomic updates, but indexing checkIn and checkOut helps performance.
 bookingSchema.index({ accommodationId: 1, checkIn: 1, checkOut: 1 });
 bookingSchema.index({ bedIds: 1, checkIn: 1, checkOut: 1 });
+bookingSchema.index({ bookingStatus: 1, createdAt: 1 });
+bookingSchema.index({ checkIn: 1, checkOut: 1, bookingStatus: 1 });
 
 export const Booking = mongoose.model<IBooking>('Booking', bookingSchema);

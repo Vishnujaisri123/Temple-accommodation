@@ -4,6 +4,7 @@ import { useSearchParams, Link } from 'react-router-dom';
 const PaymentStatus = () => {
   const [searchParams] = useSearchParams();
   const id = searchParams.get('id');
+  const token = searchParams.get('token');
   const [status, setStatus] = useState<'LOADING' | 'SUCCESS' | 'FAILED'>('LOADING');
 
   useEffect(() => {
@@ -11,7 +12,10 @@ const PaymentStatus = () => {
     const checkStatus = async () => {
       try {
         const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-        const res = await fetch(`${API_BASE}/bookings/status/${id}`);
+        const headers: Record<string, string> = {};
+        if (token) headers['X-Booking-Token'] = token;
+
+        const res = await fetch(`${API_BASE}/bookings/status/${id}${token ? `?token=${encodeURIComponent(token)}` : ''}`, { headers });
         const data = await res.json();
         
         if (data.success) {
@@ -34,7 +38,7 @@ const PaymentStatus = () => {
     } else {
       setStatus('FAILED');
     }
-  }, [id]);
+  }, [id, token]);
 
   return (
     <div className="animate-fade-in" style={{ padding: '4rem 2rem', maxWidth: '600px', margin: '0 auto', textAlign: 'center' }}>
@@ -51,7 +55,7 @@ const PaymentStatus = () => {
           <div style={{ fontSize: '4rem', marginBottom: '1rem' }}>✅</div>
           <h1 style={{ color: '#10b981', marginBottom: '1rem' }}>Payment Successful!</h1>
           <p style={{ marginBottom: '2rem' }}>Your booking <strong>{id}</strong> is now confirmed. We look forward to hosting you at Vadapalli.</p>
-          <Link to={`/status?id=${id}`} className="btn btn-primary">View Booking Details</Link>
+          <Link to={`/status?id=${id}${token ? `&token=${encodeURIComponent(token)}` : ''}`} className="btn btn-primary">View Booking Details</Link>
         </div>
       )}
 

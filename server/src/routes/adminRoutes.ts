@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { Booking } from '../models/Booking';
@@ -7,32 +8,150 @@ import { Bed } from '../models/Bed';
 import { Settings } from '../models/Settings';
 import { Owner } from '../models/Owner';
 import { requireOwnerAuth, AuthenticatedRequest } from '../middleware/authMiddleware';
+import {
+  loginRateLimiter,
+  passwordResetRateLimiter,
+  emailVerificationRateLimiter,
+  accountCreationRateLimiter
+} from '../middleware/rateLimiter';
+import { botProtectionMiddleware, honeypotMiddleware } from '../middleware/botProtection';
+import {
+  validatePasswordStrength,
+  hashToken,
+  getJwtSecret,
+  getJwtExpiresIn,
+  handleServerError
+} from '../utils/security';
+import { EmailService } from '../services/emailService';
+import { securityLogger } from '../utils/securityLogger';
+import {
+  AdminLoginSchema,
+  AdminRegisterSchema,
+  ForgotPasswordSchema,
+  ResetPasswordSchema,
+  ChangePasswordSchema,
+  VerifyEmailSchema,
+  SettingsUpdateSchema,
+  VerifyPaymentSchema,
+  RejectBookingSchema,
+  InventoryToggleSchema
+} from '@vadapalli/validation';
+import { escapeRegex, isValidObjectId, isValidBookingId } from '../middleware/sanitizationMiddleware';
 
 const router = Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'vadapalli-temple-secure-secret-key-2026';
 
 // ----------------------------------------------------
-// 1. OWNER AUTHENTICATION
+// 1. OWNER AUTHENTICATION & ACCESS CONTROL
 // ----------------------------------------------------
 
-// POST /api/admin/login
-router.post('/login', async (req: Request, res: Response) => {
+// POST /api/admin/register — Protected by accountCreationRateLimiter, botProtection, and honeypot
+router.post(
+  '/register',
+  accountCreationRateLimiter,
+  botProtectionMiddleware,
+  honeypotMiddleware,
+  async (req: Request, res: Response) => {
+    try {
+      const parsed = AdminRegisterSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          message: parsed.error.issues[0]?.message || 'Invalid registration payload.'
+        });
+      }
+      const { username, email, password, registrationSecret } = parsed.data;
+
+      // In production: protect against public administrative account provisioning
+      const isProduction = process.env.NODE_ENV === 'production';
+      const expectedSecret = process.env.ADMIN_REGISTRATION_TOKEN;
+      if (isProduction && expectedSecret) {
+        if (!registrationSecret || registrationSecret !== expectedSecret) {
+          securityLogger.warn('SECURITY_CONFIG_WARNING', {
+            path: req.originalUrl,
+            details: { message: 'Unauthorized registration attempt without valid registrationSecret' }
+          });
+          return res.status(403).json({
+            success: false,
+            message: 'Administrative registration is restricted. A valid registration secret is required.'
+          });
+        }
+      }
+
+      const cleanUsername = username.toLowerCase().trim();
+      const cleanEmail = email.toLowerCase().trim();
+
+      const existingOwner = await Owner.findOne({
+        $or: [{ username: cleanUsername }, { email: cleanEmail }]
+      });
+
+      if (existingOwner) {
+        return res.status(409).json({
+          success: false,
+          message: 'An account with this username or email already exists.'
+        });
+      }
+
+      const passwordCheck = validatePasswordStrength(password);
+      if (!passwordCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          message: passwordCheck.message
+        });
+      }
+
+      const passwordHash = await bcrypt.hash(password, 12);
+      const newOwner = await Owner.create({
+        username: cleanUsername,
+        email: cleanEmail,
+        passwordHash,
+        role: 'OWNER',
+        isEmailVerified: false
+      });
+
+      securityLogger.logAuth('AUTH_LOGIN_SUCCESS', req, {
+        username: newOwner.username,
+        details: { action: 'ACCOUNT_CREATED', email: newOwner.email }
+      });
+
+      res.status(201).json({
+        success: true,
+        message: 'Owner account created successfully.',
+        owner: {
+          id: newOwner._id,
+          username: newOwner.username,
+          email: newOwner.email,
+          role: newOwner.role,
+          isEmailVerified: newOwner.isEmailVerified
+        }
+      });
+    } catch (error: any) {
+      handleServerError(res, error, 'Error creating owner account.');
+    }
+  }
+);
+
+// POST /api/admin/login — Protected by IP rate limiting, bot protection, and account lockout
+router.post('/login', loginRateLimiter, botProtectionMiddleware, async (req: Request, res: Response) => {
   try {
-    const { username, password } = req.body;
-
-    if (!username || !password) {
+    const parsed = AdminLoginSchema.safeParse(req.body);
+    if (!parsed.success) {
       return res.status(400).json({
         success: false,
-        message: 'Username/Email and password are required.'
+        message: parsed.error.issues[0]?.message || 'Username/Email and password are required.'
       });
     }
+    const { username, password } = parsed.data;
 
     const query = username.toLowerCase().trim();
     const owner = await Owner.findOne({
       $or: [{ username: query }, { email: query }]
-    });
+    }).select('+passwordHash +loginHistory');
 
     if (!owner) {
+      securityLogger.logAuth('AUTH_LOGIN_FAILED', req, {
+        username: query,
+        details: { reason: 'User not found' }
+      });
       return res.status(401).json({
         success: false,
         message: 'Invalid credentials. Access denied.'
@@ -42,6 +161,10 @@ router.post('/login', async (req: Request, res: Response) => {
     // Check account lockout
     if (owner.isLocked()) {
       const remainingMinutes = Math.ceil((owner.lockUntil!.getTime() - Date.now()) / (60 * 1000));
+      securityLogger.logAuth('AUTH_ACCOUNT_LOCKED', req, {
+        username: owner.username,
+        details: { remainingMinutes }
+      });
       return res.status(429).json({
         success: false,
         message: `Account is temporarily locked due to repeated failed logins. Please try again in ${remainingMinutes} minute(s).`
@@ -52,6 +175,10 @@ router.post('/login', async (req: Request, res: Response) => {
     if (!isMatch) {
       await owner.incrementFailedAttempts();
       const remainingAttempts = Math.max(0, 5 - owner.failedLoginAttempts);
+      securityLogger.logAuth('AUTH_LOGIN_FAILED', req, {
+        username: owner.username,
+        details: { remainingAttempts, failedCount: owner.failedLoginAttempts }
+      });
       return res.status(401).json({
         success: false,
         message: remainingAttempts > 0 
@@ -62,31 +189,48 @@ router.post('/login', async (req: Request, res: Response) => {
 
     // Login successful: reset lockout and record audit log
     await owner.resetLock();
-    const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'unknown';
+    const clientIp = (
+      (req.headers['x-forwarded-for'] as string)?.split(',')[0] ||
+      req.socket.remoteAddress ||
+      'unknown'
+    ).trim();
+
+    if (!Array.isArray(owner.loginHistory)) {
+      owner.loginHistory = [];
+    }
+
     owner.loginHistory.push({
       ip: clientIp,
       timestamp: new Date(),
       userAgent: req.headers['user-agent']
     });
+
     // Keep last 30 login events
     if (owner.loginHistory.length > 30) {
       owner.loginHistory.shift();
     }
+    owner.lastLogin = new Date();
     await owner.save();
 
-    // Issue JWT token (valid for 12 hours)
+    // Issue JWT token with secure secret and 4-hour expiration
     const token = jwt.sign(
       { id: owner._id, username: owner.username, role: owner.role },
-      JWT_SECRET,
-      { expiresIn: '12h' }
+      getJwtSecret(),
+      { expiresIn: getJwtExpiresIn() as any }
     );
 
-    // Set secure HTTP-only cookie
+    // Set secure HTTP-only cookie with strict SameSite protection
     res.cookie('auth_token', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 12 * 60 * 60 * 1000 // 12 hours
+      sameSite: 'strict',
+      path: '/',
+      maxAge: 4 * 60 * 60 * 1000 // 4 hours
+    });
+
+    securityLogger.logAuth('AUTH_LOGIN_SUCCESS', req, {
+      username: owner.username,
+      details: { role: owner.role }
     });
 
     res.json({
@@ -98,16 +242,17 @@ router.post('/login', async (req: Request, res: Response) => {
         username: owner.username,
         email: owner.email,
         role: owner.role,
+        isEmailVerified: owner.isEmailVerified,
         lastLogin: owner.lastLogin
       }
     });
 
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error);
   }
 });
 
-// GET /api/admin/me
+// GET /api/admin/me — Retrieve active authenticated session
 router.get('/me', requireOwnerAuth, (req: AuthenticatedRequest, res: Response) => {
   const owner = req.owner!;
   res.json({
@@ -117,29 +262,189 @@ router.get('/me', requireOwnerAuth, (req: AuthenticatedRequest, res: Response) =
       username: owner.username,
       email: owner.email,
       role: owner.role,
+      isEmailVerified: owner.isEmailVerified,
       lastLogin: owner.lastLogin
     }
   });
 });
 
-// POST /api/admin/logout
+// POST /api/admin/logout — Invalidate cookie session
 router.post('/logout', (req: Request, res: Response) => {
-  res.clearCookie('auth_token');
-  res.json({ success: true, message: 'Logged out successfully.' });
+  securityLogger.logAuth('AUTH_LOGOUT', req);
+  res.clearCookie('auth_token', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict',
+    path: '/'
+  });
+  res.json({ success: true, message: 'Logged out successfully. Session terminated.' });
 });
 
-// POST /api/admin/change-password
-router.post('/change-password', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+// POST /api/admin/forgot-password — Request single-use 15-minute expiring reset token
+router.post('/forgot-password', passwordResetRateLimiter, botProtectionMiddleware, async (req: Request, res: Response) => {
   try {
-    const { currentPassword, newPassword } = req.body;
-    const owner = req.owner!;
+    const parsed = ForgotPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message || 'A valid email address is required.' });
+    }
+    const { email } = parsed.data;
 
-    if (!currentPassword || !newPassword) {
-      return res.status(400).json({ success: false, message: 'Current and new password are required.' });
+    const query = email.toLowerCase().trim();
+    const owner = await Owner.findOne({ email: query });
+
+    securityLogger.logAuth('AUTH_PASSWORD_RESET_REQUESTED', req, { details: { email: query } });
+
+    if (owner) {
+      const resetToken = owner.createPasswordResetToken();
+      await owner.save({ validateBeforeSave: false });
+      await EmailService.sendPasswordResetEmail(owner.email, resetToken);
     }
 
-    if (newPassword.length < 8) {
-      return res.status(400).json({ success: false, message: 'New password must be at least 8 characters long.' });
+    // Generic response protects against user enumeration
+    res.json({
+      success: true,
+      message: 'If an account associated with this email exists, a password reset link has been dispatched. The link is valid for 15 minutes.'
+    });
+  } catch (error: any) {
+    handleServerError(res, error, 'Error processing password reset request.');
+  }
+});
+
+// POST /api/admin/reset-password — Reset password using verified cryptographic token
+router.post('/reset-password', passwordResetRateLimiter, botProtectionMiddleware, async (req: Request, res: Response) => {
+  try {
+    const parsed = ResetPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: parsed.error.issues[0]?.message || 'Password reset token and new password are required.'
+      });
+    }
+    const { token, newPassword } = parsed.data;
+
+    const passwordCheck = validatePasswordStrength(newPassword);
+    if (!passwordCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        message: passwordCheck.message
+      });
+    }
+
+    const hashedToken = hashToken(token);
+    const owner = await Owner.findOne({
+      passwordResetToken: hashedToken,
+      passwordResetExpires: { $gt: new Date() }
+    }).select('+passwordHash');
+
+    if (!owner) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password reset token is invalid or has expired. Please request a new link.'
+      });
+    }
+
+    // Hash new password using 12 rounds of bcrypt
+    owner.passwordHash = await bcrypt.hash(newPassword, 12);
+    owner.passwordChangedAt = new Date();
+    owner.passwordResetToken = undefined;
+    owner.passwordResetExpires = undefined;
+    owner.failedLoginAttempts = 0;
+    owner.lockUntil = undefined;
+    await owner.save();
+
+    await EmailService.sendSecurityAlert(
+      owner.email,
+      'Password Reset Completed',
+      'Your administrative account password was successfully reset.'
+    );
+
+    securityLogger.logAuth('AUTH_PASSWORD_RESET_SUCCESS', req, { username: owner.username });
+
+    res.json({
+      success: true,
+      message: 'Password has been reset successfully. Please log in with your new password.'
+    });
+  } catch (error: any) {
+    handleServerError(res, error);
+  }
+});
+
+// POST /api/admin/verify-email — Confirm email address using single-use token
+router.post('/verify-email', emailVerificationRateLimiter, botProtectionMiddleware, async (req: Request, res: Response) => {
+  try {
+    const parsed = VerifyEmailSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message || 'Verification token is required.' });
+    }
+    const { token } = parsed.data;
+
+    const hashedToken = hashToken(token);
+    const owner = await Owner.findOne({
+      emailVerificationToken: hashedToken,
+      emailVerificationExpires: { $gt: new Date() }
+    });
+
+    if (!owner) {
+      return res.status(400).json({
+        success: false,
+        message: 'Email verification token is invalid or has expired.'
+      });
+    }
+
+    owner.isEmailVerified = true;
+    owner.emailVerificationToken = undefined;
+    owner.emailVerificationExpires = undefined;
+    await owner.save();
+
+    securityLogger.logAuth('AUTH_EMAIL_VERIFIED', req, { username: owner.username });
+
+    res.json({
+      success: true,
+      message: 'Email verified successfully. Your administrative account is now fully verified.'
+    });
+  } catch (error: any) {
+    handleServerError(res, error);
+  }
+});
+
+// POST /api/admin/resend-verification — Resend verification link
+router.post('/resend-verification', requireOwnerAuth, emailVerificationRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const owner = req.owner!;
+    if (owner.isEmailVerified) {
+      return res.json({ success: true, message: 'Email address is already verified.' });
+    }
+
+    const verificationToken = owner.createEmailVerificationToken();
+    await owner.save({ validateBeforeSave: false });
+    await EmailService.sendEmailVerification(owner.email, verificationToken);
+
+    res.json({
+      success: true,
+      message: 'Verification email has been sent. Please check your inbox.'
+    });
+  } catch (error: any) {
+    handleServerError(res, error);
+  }
+});
+
+// POST /api/admin/change-password — Update password while authenticated
+router.post('/change-password', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const parsed = ChangePasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message || 'Current and new password are required.' });
+    }
+    const { currentPassword, newPassword } = parsed.data;
+
+    const passwordCheck = validatePasswordStrength(newPassword);
+    if (!passwordCheck.valid) {
+      return res.status(400).json({ success: false, message: passwordCheck.message });
+    }
+
+    const owner = await Owner.findById(req.owner!._id).select('+passwordHash');
+    if (!owner) {
+      return res.status(404).json({ success: false, message: 'Owner account not found.' });
     }
 
     const isMatch = await owner.comparePassword(currentPassword);
@@ -148,11 +453,18 @@ router.post('/change-password', requireOwnerAuth, async (req: AuthenticatedReque
     }
 
     owner.passwordHash = await bcrypt.hash(newPassword, 12);
+    owner.passwordChangedAt = new Date();
     await owner.save();
 
-    res.json({ success: true, message: 'Password updated successfully.' });
+    await EmailService.sendSecurityAlert(
+      owner.email,
+      'Password Changed',
+      'Your administrative account password was changed from the management portal.'
+    );
+
+    res.json({ success: true, message: 'Password updated successfully. Other active sessions have been invalidated.' });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error);
   }
 });
 
@@ -189,13 +501,21 @@ router.get('/dashboard', requireOwnerAuth, async (req: AuthenticatedRequest, res
 
     // Check active availability for Room 1, Room 2, and Hall
     const activeConfirmedCurrent = await Booking.find({
-      bookingStatus: 'CONFIRMED',
-      checkIn: { $lte: now },
-      checkOut: { $gte: now }
-    });
+      bookingStatus: { $in: ['CONFIRMED', 'PAYMENT_SUBMITTED', 'CONFIRMATION_PENDING'] },
+      checkIn: { $lte: endOfToday },
+      checkOut: { $gte: startOfToday }
+    }).populate('accommodationId', 'name type pricePerDay').populate('bedIds', 'bedNumber pricePerDay');
 
-    const occupiedAccomIds = new Set(activeConfirmedCurrent.map(b => b.accommodationId.toString()));
-    const occupiedBedIds = new Set(activeConfirmedCurrent.flatMap(b => (b.bedIds || []).map(id => id.toString())));
+    const occupiedAccomIds = new Set(
+      activeConfirmedCurrent
+        .filter(b => b.bookingStatus === 'CONFIRMED' && new Date(b.checkIn) <= now && new Date(b.checkOut) >= now)
+        .map(b => (b.accommodationId?._id || b.accommodationId).toString())
+    );
+    const occupiedBedIds = new Set(
+      activeConfirmedCurrent
+        .filter(b => b.bookingStatus === 'CONFIRMED' && new Date(b.checkIn) <= now && new Date(b.checkOut) >= now)
+        .flatMap(b => (b.bedIds || []).map((id: any) => (id?._id || id).toString()))
+    );
 
     const room1 = accommodations.find(a => a.name.toLowerCase().includes('room 1'));
     const room2 = accommodations.find(a => a.name.toLowerCase().includes('room 2'));
@@ -203,6 +523,41 @@ router.get('/dashboard', requireOwnerAuth, async (req: AuthenticatedRequest, res
     const room1Available = room1 ? !occupiedAccomIds.has(room1._id.toString()) && room1.active : false;
     const room2Available = room2 ? !occupiedAccomIds.has(room2._id.toString()) && room2.active : false;
     const hallBedsAvailable = beds.filter(b => b.active && !occupiedBedIds.has(b._id.toString())).length;
+
+    // Active or upcoming booking metadata for Room 1 & Room 2
+    const room1Booking = room1 ? activeConfirmedCurrent.find(b => {
+      const accId = (b.accommodationId?._id || b.accommodationId)?.toString();
+      return accId === room1._id.toString();
+    }) : null;
+
+    const room2Booking = room2 ? activeConfirmedCurrent.find(b => {
+      const accId = (b.accommodationId?._id || b.accommodationId)?.toString();
+      return accId === room2._id.toString();
+    }) : null;
+
+    const bedOccupancies = beds.map(bed => {
+      const matchBooking = activeConfirmedCurrent.find(b =>
+        Array.isArray(b.bedIds) && b.bedIds.some((bItem: any) => {
+          const bId = (bItem?._id || bItem)?.toString();
+          return bId === bed._id.toString();
+        })
+      );
+      return {
+        _id: bed._id.toString(),
+        bedNumber: bed.bedNumber,
+        pricePerDay: bed.pricePerDay,
+        active: bed.active,
+        isOccupied: !!matchBooking,
+        currentBooking: matchBooking ? {
+          bookingId: matchBooking.bookingId,
+          customerName: matchBooking.customerName,
+          phone: matchBooking.phone,
+          status: matchBooking.bookingStatus,
+          checkIn: matchBooking.checkIn,
+          checkOut: matchBooking.checkOut
+        } : null
+      };
+    });
 
     res.json({
       success: true,
@@ -216,11 +571,28 @@ router.get('/dashboard', requireOwnerAuth, async (req: AuthenticatedRequest, res
         room1Available,
         room2Available,
         hallBedsAvailable,
-        totalHallBeds: beds.length || 5
+        totalHallBeds: beds.length || 5,
+        room1CurrentBooking: room1Booking ? {
+          bookingId: room1Booking.bookingId,
+          customerName: room1Booking.customerName,
+          phone: room1Booking.phone,
+          status: room1Booking.bookingStatus,
+          checkIn: room1Booking.checkIn,
+          checkOut: room1Booking.checkOut
+        } : null,
+        room2CurrentBooking: room2Booking ? {
+          bookingId: room2Booking.bookingId,
+          customerName: room2Booking.customerName,
+          phone: room2Booking.phone,
+          status: room2Booking.bookingStatus,
+          checkIn: room2Booking.checkIn,
+          checkOut: room2Booking.checkOut
+        } : null,
+        bedOccupancies
       }
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error);
   }
 });
 
@@ -239,7 +611,7 @@ router.get('/bookings', requireOwnerAuth, async (req: AuthenticatedRequest, res:
     }
 
     if (search) {
-      const searchRegex = new RegExp(String(search), 'i');
+      const searchRegex = new RegExp(escapeRegex(String(search).trim()), 'i');
       query.$or = [
         { customerName: searchRegex },
         { phone: searchRegex },
@@ -255,14 +627,27 @@ router.get('/bookings', requireOwnerAuth, async (req: AuthenticatedRequest, res:
 
     res.json({ success: true, data: bookings });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error);
   }
 });
+
+// Helper to find booking safely by MongoDB ObjectId or custom bookingId (VAD-...)
+const findBookingByIdOrCustomId = async (id: string) => {
+  if (!id || typeof id !== 'string') return null;
+  const trimmed = id.trim();
+  if (isValidObjectId(trimmed)) {
+    return await Booking.findById(trimmed);
+  }
+  if (isValidBookingId(trimmed)) {
+    return await Booking.findOne({ bookingId: trimmed.toUpperCase() });
+  }
+  return null;
+};
 
 // PATCH /api/admin/bookings/:id/confirm
 router.patch('/bookings/:id/confirm', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const booking = await Booking.findById(req.params.id);
+    const booking = await findBookingByIdOrCustomId(req.params.id);
     if (!booking) {
       return res.status(404).json({ success: false, message: 'Booking not found.' });
     }
@@ -297,15 +682,19 @@ router.patch('/bookings/:id/confirm', requireOwnerAuth, async (req: Authenticate
       data: booking
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error);
   }
 });
 
 // PATCH /api/admin/bookings/:id/verify-payment
 router.patch('/bookings/:id/verify-payment', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { utrReference } = req.body;
-    const booking = await Booking.findById(req.params.id);
+    const parsed = VerifyPaymentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message || 'Invalid UTR format.' });
+    }
+    const { utrReference } = parsed.data;
+    const booking = await findBookingByIdOrCustomId(req.params.id);
     if (!booking) {
       return res.status(404).json({ success: false, message: 'Booking not found.' });
     }
@@ -324,15 +713,19 @@ router.patch('/bookings/:id/verify-payment', requireOwnerAuth, async (req: Authe
       data: booking
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error);
   }
 });
 
 // PATCH /api/admin/bookings/:id/reject
 router.patch('/bookings/:id/reject', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { reason } = req.body;
-    const booking = await Booking.findById(req.params.id);
+    const parsed = RejectBookingSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message || 'Invalid reject payload.' });
+    }
+    const { reason } = parsed.data;
+    const booking = await findBookingByIdOrCustomId(req.params.id);
     if (!booking) {
       return res.status(404).json({ success: false, message: 'Booking not found.' });
     }
@@ -344,21 +737,29 @@ router.patch('/bookings/:id/reject', requireOwnerAuth, async (req: Authenticated
 
     res.json({ success: true, message: 'Booking marked as rejected.', data: booking });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error);
   }
 });
 
 // DELETE /api/admin/bookings/:id
 router.delete('/bookings/:id', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const booking = await Booking.findByIdAndDelete(req.params.id);
+    const id = req.params.id?.trim();
+    if (!id) {
+      return res.status(400).json({ success: false, message: 'Booking ID is required.' });
+    }
+
+    const booking = mongoose.isValidObjectId(id)
+      ? await Booking.findByIdAndDelete(id)
+      : await Booking.findOneAndDelete({ bookingId: id });
+
     if (!booking) {
       return res.status(404).json({ success: false, message: 'Booking not found.' });
     }
 
     res.json({ success: true, message: 'Booking permanently deleted.' });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error);
   }
 });
 
@@ -382,7 +783,7 @@ router.get('/inventory', requireOwnerAuth, async (req: AuthenticatedRequest, res
       }
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error);
   }
 });
 
@@ -390,6 +791,10 @@ router.get('/inventory', requireOwnerAuth, async (req: AuthenticatedRequest, res
 router.patch('/inventory/toggle', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { type, id } = req.body; // type: 'accommodation' | 'bed'
+
+    if (!id || !mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ success: false, message: 'A valid inventory item ObjectId is required.' });
+    }
 
     if (type === 'accommodation') {
       const item = await Accommodation.findById(id);
@@ -407,7 +812,7 @@ router.patch('/inventory/toggle', requireOwnerAuth, async (req: AuthenticatedReq
 
     res.status(400).json({ success: false, message: 'Invalid item type.' });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error);
   }
 });
 
@@ -424,18 +829,24 @@ router.get('/settings', requireOwnerAuth, async (req: AuthenticatedRequest, res:
     }
     res.json({ success: true, data: settings });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error);
   }
 });
 
 // PUT /api/admin/settings
 router.put('/settings', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const parsed = SettingsUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message || 'Invalid settings payload.' });
+    }
+    const validatedData = parsed.data;
+
     let settings = await Settings.findOne();
     if (!settings) {
-      settings = new Settings(req.body);
+      settings = new Settings(validatedData);
     } else {
-      Object.assign(settings, req.body);
+      Object.assign(settings, validatedData);
     }
     await settings.save();
 
@@ -453,7 +864,7 @@ router.put('/settings', requireOwnerAuth, async (req: AuthenticatedRequest, res:
 
     res.json({ success: true, message: 'Property settings updated successfully.', data: settings });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error);
   }
 });
 

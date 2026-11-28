@@ -1,12 +1,16 @@
 import { Router } from 'express';
 import crypto from 'crypto';
 import { Booking } from '../models/Booking';
+import { requireBookingOwnership, BookingAuthorizedRequest } from '../middleware/ownershipMiddleware';
+import { paymentInitiationRateLimiter } from '../middleware/rateLimiter';
+import { botProtectionMiddleware, honeypotMiddleware } from '../middleware/botProtection';
+import { handleServerError } from '../utils/security';
 
 const router = Router();
 
-// Configure PhonePe Environment (Use environment variables in production)
+// Configure PhonePe Environment (Strictly load secrets from environment variables)
 const PHONEPE_MERCHANT_ID = process.env.PHONEPE_MERCHANT_ID || 'PGTESTPAYUAT';
-const PHONEPE_SALT_KEY = process.env.PHONEPE_SALT_KEY || '099eb0cd-02cf-4e2a-8aca-3e6c6aff0399';
+const PHONEPE_SALT_KEY = process.env.PHONEPE_SALT_KEY || (process.env.NODE_ENV === 'production' ? '' : '099eb0cd-02cf-4e2a-8aca-3e6c6aff0399');
 const PHONEPE_SALT_INDEX = process.env.PHONEPE_SALT_INDEX || '1';
 const PHONEPE_HOST_URL = process.env.PHONEPE_ENV === 'PROD' 
   ? 'https://api.phonepe.com/apis/hermes' 
@@ -16,12 +20,16 @@ const PHONEPE_HOST_URL = process.env.PHONEPE_ENV === 'PROD'
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173'; 
 const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:5000';
 
-router.post('/initiate', async (req, res) => {
+router.post(
+  '/initiate',
+  paymentInitiationRateLimiter,
+  botProtectionMiddleware,
+  honeypotMiddleware,
+  requireBookingOwnership,
+  async (req: BookingAuthorizedRequest, res) => {
   try {
-    const { bookingId } = req.body;
-    const booking = await Booking.findOne({ bookingId });
-    
-    if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
+    const booking = req.booking!;
+    const bookingId = booking.bookingId;
 
     // Reject payment if booking was already cancelled or expired
     if (booking.bookingStatus === 'REJECTED') {
@@ -74,6 +82,13 @@ router.post('/initiate', async (req, res) => {
     // Encode Payload to Base64
     const base64Payload = Buffer.from(JSON.stringify(payload)).toString('base64');
 
+    if (!PHONEPE_SALT_KEY) {
+      return res.status(500).json({
+        success: false,
+        message: 'Payment gateway configuration error: PhonePe salt key is missing from server environment variables.'
+      });
+    }
+
     // Generate Checksum (SHA256(base64Payload + "/pg/v1/pay" + saltKey) + "###" + saltIndex)
     const stringToHash = base64Payload + '/pg/v1/pay' + PHONEPE_SALT_KEY;
     const sha256 = crypto.createHash('sha256').update(stringToHash).digest('hex');
@@ -105,7 +120,7 @@ router.post('/initiate', async (req, res) => {
     }
 
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error, 'Payment processing encountered an error.');
   }
 });
 

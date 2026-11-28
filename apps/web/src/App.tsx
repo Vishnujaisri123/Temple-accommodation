@@ -1,6 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SmoothScrollProvider } from './components/common/SmoothScrollProvider';
+import ErrorBoundary from './components/common/ErrorBoundary';
 import Navbar from './components/Navbar';
 import AudioPlayer from './components/AudioPlayer';
 import Home from './pages/Home';
@@ -22,7 +23,9 @@ const AppContent = () => {
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Navbar />
         <main style={{ flex: 1 }}>
-          <OwnerDashboard />
+          <ErrorBoundary>
+            <OwnerDashboard />
+          </ErrorBoundary>
         </main>
       </div>
     );
@@ -34,30 +37,32 @@ const AppContent = () => {
       <AudioPlayer />
       <Navbar />
       <main style={{ flex: 1 }}>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/rooms" element={<Rooms />} />
-          <Route path="/rooms/:id" element={<RoomDetails />} />
-          <Route path="/book/:id?" element={<Booking />} />
-          <Route path="/payment/status" element={<PaymentStatus />} />
-          <Route path="/status" element={<BookingStatus />} />
-          <Route path="/contact" element={<Contact />} />
-          
-          {/* Quick route to toggle owner dashboard if logged in */}
-          <Route 
-            path="/admin" 
-            element={
-              isAuthenticated ? (
-                (() => {
-                  setIsDashboardActive(true);
-                  return <Navigate to="/" replace />;
-                })()
-              ) : (
-                <Navigate to="/" replace />
-              )
-            } 
-          />
-        </Routes>
+        <ErrorBoundary>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/rooms" element={<Rooms />} />
+            <Route path="/rooms/:id" element={<RoomDetails />} />
+            <Route path="/book/:id?" element={<Booking />} />
+            <Route path="/payment/status" element={<PaymentStatus />} />
+            <Route path="/status" element={<BookingStatus />} />
+            <Route path="/contact" element={<Contact />} />
+            
+            {/* Quick route to toggle owner dashboard if logged in */}
+            <Route 
+              path="/admin" 
+              element={
+                isAuthenticated ? (
+                  (() => {
+                    setIsDashboardActive(true);
+                    return <Navigate to="/" replace />;
+                  })()
+                ) : (
+                  <Navigate to="/" replace />
+                )
+              } 
+            />
+          </Routes>
+        </ErrorBoundary>
       </main>
     </div>
   );
@@ -65,13 +70,15 @@ const AppContent = () => {
 
 function App() {
   return (
-    <AuthProvider>
-      <Router>
-        <SmoothScrollProvider>
-          <AppContent />
-        </SmoothScrollProvider>
-      </Router>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <Router>
+          <SmoothScrollProvider>
+            <AppContent />
+          </SmoothScrollProvider>
+        </Router>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
 

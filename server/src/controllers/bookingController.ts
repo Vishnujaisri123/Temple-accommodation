@@ -6,6 +6,7 @@ import { Bed } from '../models/Bed';
 import { Settings } from '../models/Settings';
 import { BookingRequestSchema } from '@vadapalli/validation';
 import { isPastDateTimeKolkata } from '../utils/dateTime';
+import { generateBookingAccessToken } from '../utils/security';
 
 const generateBookingId = async () => {
   const count = await Booking.countDocuments();
@@ -136,11 +137,14 @@ export const createBooking = async (req: Request, res: Response) => {
     await session.commitTransaction();
     session.endSession();
 
+    const bookingAccessToken = generateBookingAccessToken(bookingId, validatedData.phone);
+
     res.status(201).json({
       success: true,
       message: "Booking initialized successfully",
       data: { 
         bookingId, 
+        bookingAccessToken,
         baseAmount,
         gstRate: isGstEnabled ? gstRate : 0,
         gstAmount,

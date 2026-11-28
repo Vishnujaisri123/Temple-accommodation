@@ -36,6 +36,37 @@ interface DashboardMetrics {
   room2Available: boolean;
   hallBedsAvailable: number;
   totalHallBeds: number;
+  room1CurrentBooking?: {
+    bookingId: string;
+    customerName: string;
+    phone: string;
+    status: string;
+    checkIn: string;
+    checkOut: string;
+  } | null;
+  room2CurrentBooking?: {
+    bookingId: string;
+    customerName: string;
+    phone: string;
+    status: string;
+    checkIn: string;
+    checkOut: string;
+  } | null;
+  bedOccupancies?: Array<{
+    _id: string;
+    bedNumber: number;
+    pricePerDay: number;
+    active: boolean;
+    isOccupied: boolean;
+    currentBooking?: {
+      bookingId: string;
+      customerName: string;
+      phone: string;
+      status: string;
+      checkIn: string;
+      checkOut: string;
+    } | null;
+  }>;
 }
 
 interface InventoryData {
@@ -54,10 +85,67 @@ interface InventoryData {
   }>;
 }
 
+export const getBookingRoomDetails = (b: BookingRecord | null | undefined): { roomLabel: string; badgeColor: string; bgColor: string; borderColor: string; isHall: boolean } => {
+  if (!b) return { roomLabel: 'N/A', badgeColor: '#6B7280', bgColor: '#F3F4F6', borderColor: '#E5E7EB', isHall: false };
+
+  const acc = b.accommodationId;
+  const accName = acc && typeof acc === 'object' ? acc.name : null;
+  const isHall = b.accommodationType === 'HALL' || (acc && typeof acc === 'object' && acc.type === 'HALL');
+
+  if (isHall) {
+    if (Array.isArray(b.bedIds) && b.bedIds.length > 0) {
+      const beds = b.bedIds
+        .map((bed: any) => {
+          if (typeof bed === 'object' && bed !== null && 'bedNumber' in bed) {
+            return `Bed #${bed.bedNumber}`;
+          }
+          if (typeof bed === 'string' && bed.startsWith('bed-')) {
+            return `Bed #${bed.replace('bed-', '')}`;
+          }
+          return 'Bed';
+        })
+        .join(', ');
+      return {
+        roomLabel: `Shared Hall (${beds})`,
+        badgeColor: '#0369A1',
+        bgColor: '#E0F2FE',
+        borderColor: '#BAE6FD',
+        isHall: true
+      };
+    }
+    return {
+      roomLabel: 'Shared Hall (Bed Booking)',
+      badgeColor: '#0369A1',
+      bgColor: '#E0F2FE',
+      borderColor: '#BAE6FD',
+      isHall: true
+    };
+  }
+
+  // Private room
+  if (accName) {
+    return {
+      roomLabel: `Private Room (${accName})`,
+      badgeColor: '#701A1E',
+      bgColor: '#FDF2F2',
+      borderColor: '#FECACA',
+      isHall: false
+    };
+  }
+
+  return {
+    roomLabel: 'Private AC Room',
+    badgeColor: '#701A1E',
+    bgColor: '#FDF2F2',
+    borderColor: '#FECACA',
+    isHall: false
+  };
+};
+
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 const OwnerDashboard: React.FC = () => {
-  const { token, owner, logout, setIsDashboardActive } = useAuth();
+  const { token, owner, logout, setIsDashboardActive, resendVerification } = useAuth();
   const [activeTab, setActiveTab] = useState<'bookings' | 'verification' | 'rooms' | 'calendar' | 'settings'>('bookings');
   
   // State
@@ -67,7 +155,10 @@ const OwnerDashboard: React.FC = () => {
   const [settings, setSettings] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [roomFilter, setRoomFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [verificationNotice, setVerificationNotice] = useState('');
   
   // Detail Modal
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
@@ -229,9 +320,105 @@ const OwnerDashboard: React.FC = () => {
     }
   };
 
-  // Filter Bookings
+  // Unit matching helper functions
+  const isRoom1Booking = (b: BookingRecord) => {
+    if (b.accommodationType !== 'PRIVATE_ROOM') return false;
+    const accName = (b.accommodationId && typeof b.accommodationId === 'object' ? b.accommodationId.name : '') || '';
+    return accName.toLowerCase().includes('room 1');
+  };
+
+  const isRoom2Booking = (b: BookingRecord) => {
+    if (b.accommodationType !== 'PRIVATE_ROOM') return false;
+    const accName = (b.accommodationId && typeof b.accommodationId === 'object' ? b.accommodationId.name : '') || '';
+    return accName.toLowerCase().includes('room 2');
+  };
+
+  const hasBedNumber = (b: BookingRecord, bedNum: number) => {
+    if (b.accommodationType !== 'HALL') return false;
+    if (!Array.isArray(b.bedIds) || b.bedIds.length === 0) return false;
+    return b.bedIds.some((bed: any) => {
+      if (typeof bed === 'object' && bed !== null && 'bedNumber' in bed) {
+        return bed.bedNumber === bedNum;
+      }
+      if (typeof bed === 'string' && bed.startsWith('bed-')) {
+        return bed === `bed-${bedNum}`;
+      }
+      return false;
+    });
+  };
+
+  // Helper to get active occupant or upcoming booking for each of the 7 bookable units
+  const getActiveUnitBooking = (unitKey: string) => {
+    const now = new Date();
+    // 1. Current confirmed occupant staying right now
+    const currentOccupant = bookings.find((b) => {
+      if (b.bookingStatus !== 'CONFIRMED') return false;
+      const inDate = new Date(b.checkIn);
+      const outDate = new Date(b.checkOut);
+      if (inDate > now || outDate < now) return false;
+
+      if (unitKey === 'ROOM_1') return isRoom1Booking(b);
+      if (unitKey === 'ROOM_2') return isRoom2Booking(b);
+      if (unitKey === 'BED_1') return hasBedNumber(b, 1);
+      if (unitKey === 'BED_2') return hasBedNumber(b, 2);
+      if (unitKey === 'BED_3') return hasBedNumber(b, 3);
+      if (unitKey === 'BED_4') return hasBedNumber(b, 4);
+      if (unitKey === 'BED_5') return hasBedNumber(b, 5);
+      return false;
+    });
+    if (currentOccupant) return { booking: currentOccupant, state: 'OCCUPIED_NOW' as const };
+
+    // 2. Awaiting confirmation / payment submitted
+    const pendingPayment = bookings.find((b) => {
+      if (!['PAYMENT_SUBMITTED', 'CONFIRMATION_PENDING'].includes(b.bookingStatus)) return false;
+      const outDate = new Date(b.checkOut);
+      if (outDate < now) return false;
+
+      if (unitKey === 'ROOM_1') return isRoom1Booking(b);
+      if (unitKey === 'ROOM_2') return isRoom2Booking(b);
+      if (unitKey === 'BED_1') return hasBedNumber(b, 1);
+      if (unitKey === 'BED_2') return hasBedNumber(b, 2);
+      if (unitKey === 'BED_3') return hasBedNumber(b, 3);
+      if (unitKey === 'BED_4') return hasBedNumber(b, 4);
+      if (unitKey === 'BED_5') return hasBedNumber(b, 5);
+      return false;
+    });
+    if (pendingPayment) return { booking: pendingPayment, state: 'PAYMENT_PENDING' as const };
+
+    // 3. Next upcoming confirmed stay
+    const upcomingStay = bookings.find((b) => {
+      if (b.bookingStatus !== 'CONFIRMED') return false;
+      const inDate = new Date(b.checkIn);
+      if (inDate <= now) return false;
+
+      if (unitKey === 'ROOM_1') return isRoom1Booking(b);
+      if (unitKey === 'ROOM_2') return isRoom2Booking(b);
+      if (unitKey === 'BED_1') return hasBedNumber(b, 1);
+      if (unitKey === 'BED_2') return hasBedNumber(b, 2);
+      if (unitKey === 'BED_3') return hasBedNumber(b, 3);
+      if (unitKey === 'BED_4') return hasBedNumber(b, 4);
+      if (unitKey === 'BED_5') return hasBedNumber(b, 5);
+      return false;
+    });
+    if (upcomingStay) return { booking: upcomingStay, state: 'UPCOMING_CONFIRMED' as const };
+
+    return null;
+  };
+
+  // Filter Bookings by status, room/bed unit, and search term
   const filteredBookings = bookings.filter((b) => {
     const matchesStatus = statusFilter === 'ALL' || b.bookingStatus === statusFilter;
+    
+    let matchesRoom = true;
+    if (roomFilter === 'ROOM_1') matchesRoom = isRoom1Booking(b);
+    else if (roomFilter === 'ROOM_2') matchesRoom = isRoom2Booking(b);
+    else if (roomFilter === 'HALL_ALL') matchesRoom = b.accommodationType === 'HALL';
+    else if (roomFilter === 'BED_1') matchesRoom = hasBedNumber(b, 1);
+    else if (roomFilter === 'BED_2') matchesRoom = hasBedNumber(b, 2);
+    else if (roomFilter === 'BED_3') matchesRoom = hasBedNumber(b, 3);
+    else if (roomFilter === 'BED_4') matchesRoom = hasBedNumber(b, 4);
+    else if (roomFilter === 'BED_5') matchesRoom = hasBedNumber(b, 5);
+
     const query = searchQuery.toLowerCase().trim();
     const matchesSearch =
       !query ||
@@ -239,7 +426,7 @@ const OwnerDashboard: React.FC = () => {
       b.phone.includes(query) ||
       b.bookingId.toLowerCase().includes(query) ||
       (b.paymentReference && b.paymentReference.toLowerCase().includes(query));
-    return matchesStatus && matchesSearch;
+    return matchesStatus && matchesRoom && matchesSearch;
   });
 
   return (
@@ -270,7 +457,45 @@ const OwnerDashboard: React.FC = () => {
             </div>
             <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
               Logged in as <strong>{owner?.username}</strong> ({owner?.email})
+              {owner?.isEmailVerified ? (
+                <span style={{ color: '#16A34A', fontSize: '0.75rem', fontWeight: 700, marginLeft: '0.5rem', backgroundColor: '#DCFCE7', padding: '0.15rem 0.5rem', borderRadius: '4px' }}>
+                  ✓ Email Verified
+                </span>
+              ) : (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', marginLeft: '0.5rem' }}>
+                  <span style={{ color: '#D97706', fontSize: '0.75rem', fontWeight: 700, backgroundColor: '#FEF3C7', padding: '0.15rem 0.5rem', borderRadius: '4px' }}>
+                    ⚠️ Email Unverified
+                  </span>
+                  <button
+                    type="button"
+                    disabled={resendingVerification}
+                    onClick={async () => {
+                      setResendingVerification(true);
+                      const res = await resendVerification();
+                      setVerificationNotice(res.message);
+                      setResendingVerification(false);
+                      setTimeout(() => setVerificationNotice(''), 6000);
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--color-primary)',
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textDecoration: 'underline'
+                    }}
+                  >
+                    {resendingVerification ? 'Sending...' : 'Resend Verification Link'}
+                  </button>
+                </span>
+              )}
             </p>
+            {verificationNotice && (
+              <div style={{ marginTop: '0.4rem', fontSize: '0.8rem', color: '#166534', backgroundColor: '#F0FDF4', padding: '0.25rem 0.6rem', borderRadius: '4px', border: '1px solid #BBF7D0' }}>
+                ℹ️ {verificationNotice}
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
@@ -353,6 +578,276 @@ const OwnerDashboard: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* ==================================================== */}
+        {/* LIVE ROOM & BED OCCUPANCY BOARD (What Customers Can Book & What They Booked) */}
+        {/* ==================================================== */}
+        <div style={{ backgroundColor: '#FFFDF9', borderRadius: '14px', border: '1.5px solid var(--border-color)', padding: '1.5rem', marginBottom: '1.75rem', boxShadow: '0 4px 16px rgba(0,0,0,0.03)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.25rem', borderBottom: '1px solid #F1F5F9', paddingBottom: '0.85rem' }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '1.25rem', color: 'var(--color-primary)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span>🛕</span> Live Room & Bed Booking Board
+              </h2>
+              <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                Overview of what units customers can book (Room 1, Room 2 & Hall Beds 1–5) and real-time live customer occupancy.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', fontSize: '0.78rem', fontWeight: 700 }}>
+              <span style={{ backgroundColor: '#DCFCE7', color: '#166534', padding: '0.2rem 0.55rem', borderRadius: '4px', border: '1px solid #BBF7D0' }}>
+                🟢 Open to Book
+              </span>
+              <span style={{ backgroundColor: '#FEE2E2', color: '#991B1B', padding: '0.2rem 0.55rem', borderRadius: '4px', border: '1px solid #FECACA' }}>
+                🔴 Occupied Now
+              </span>
+              <span style={{ backgroundColor: '#FEF3C7', color: '#92400E', padding: '0.2rem 0.55rem', borderRadius: '4px', border: '1px solid #FDE68A' }}>
+                🟡 Payment Pending
+              </span>
+              <span style={{ backgroundColor: '#DBEAFE', color: '#1E40AF', padding: '0.2rem 0.55rem', borderRadius: '4px', border: '1px solid #BFDBFE' }}>
+                🔵 Upcoming Stay
+              </span>
+            </div>
+          </div>
+
+          {/* Section A: Private Rooms (Room 1 & Room 2) */}
+          <div style={{ marginBottom: '1.25rem' }}>
+            <h3 style={{ fontSize: '0.9rem', color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', margin: '0 0 0.75rem 0', fontWeight: 700 }}>
+              Private AC Rooms (2 Units • ₹1,000 / 12h)
+            </h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem' }}>
+              {[
+                { key: 'ROOM_1' as const, name: 'Room 1', price: 1000, desc: 'AC Deluxe • Attached Bath • Max 2 Adults + 2 Kids' },
+                { key: 'ROOM_2' as const, name: 'Room 2', price: 1000, desc: 'AC Deluxe • Attached Bath • Max 2 Adults + 2 Kids' }
+              ].map(room => {
+                const activeData = getActiveUnitBooking(room.key);
+                const b = activeData?.booking;
+                const state = activeData?.state;
+
+                return (
+                  <div
+                    key={room.key}
+                    style={{
+                      padding: '1.25rem',
+                      borderRadius: '10px',
+                      backgroundColor: '#FFFFFF',
+                      border: `1.5px solid ${
+                        state === 'OCCUPIED_NOW' ? '#F87171' : state === 'PAYMENT_PENDING' ? '#FBBF24' : state === 'UPCOMING_CONFIRMED' ? '#60A5FA' : '#86EFAC'
+                      }`,
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.02)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <span style={{ fontSize: '1.25rem' }}>🛏️</span>
+                          <h4 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--color-primary)' }}>{room.name}</h4>
+                        </div>
+                        <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{room.desc}</span>
+                      </div>
+                      <span style={{
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        padding: '0.2rem 0.55rem',
+                        borderRadius: '6px',
+                        backgroundColor: state === 'OCCUPIED_NOW' ? '#FEE2E2' : state === 'PAYMENT_PENDING' ? '#FEF3C7' : state === 'UPCOMING_CONFIRMED' ? '#EFF6FF' : '#DCFCE7',
+                        color: state === 'OCCUPIED_NOW' ? '#991B1B' : state === 'PAYMENT_PENDING' ? '#92400E' : state === 'UPCOMING_CONFIRMED' ? '#1E40AF' : '#166534'
+                      }}>
+                        {state === 'OCCUPIED_NOW' ? '🔴 OCCUPIED NOW' : state === 'PAYMENT_PENDING' ? '🟡 PAYMENT PENDING' : state === 'UPCOMING_CONFIRMED' ? '🔵 UPCOMING CONFIRMED' : '🟢 OPEN TO BOOK'}
+                      </span>
+                    </div>
+
+                    {/* What customer booked info */}
+                    {b ? (
+                      <div style={{ marginTop: '0.75rem', padding: '0.75rem', backgroundColor: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '0.85rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                          <strong style={{ fontSize: '0.92rem', color: 'var(--text-main)' }}>{b.customerName}</strong>
+                          <a href={`tel:${b.phone}`} style={{ fontSize: '0.8rem', color: 'var(--color-primary)', textDecoration: 'none', fontWeight: 600 }}>
+                            📞 {b.phone}
+                          </a>
+                        </div>
+                        <div style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginBottom: '0.25rem' }}>
+                          ID: <strong>{b.bookingId}</strong> • Amount: <strong>₹{b.totalAmount}</strong>
+                        </div>
+                        <div style={{ color: '#475569', fontSize: '0.8rem', marginBottom: '0.5rem' }}>
+                          Stay: {new Date(b.checkIn).toLocaleString()} → {new Date(b.checkOut).toLocaleString()}
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.5rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedBooking(b)}
+                            className="btn"
+                            style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem', backgroundColor: '#F1F5F9', color: '#334155' }}
+                          >
+                            🔍 Details
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('bookings');
+                              setRoomFilter(room.key);
+                            }}
+                            className="btn btn-secondary"
+                            style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem' }}
+                          >
+                            📋 View Bookings
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ marginTop: '0.75rem', padding: '0.75rem', backgroundColor: '#F0FDF4', borderRadius: '8px', border: '1px solid #DCFCE7', fontSize: '0.82rem', color: '#166534' }}>
+                        <p style={{ margin: 0, fontWeight: 600 }}>✅ Available for Online Devotee Booking</p>
+                        <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.78rem', color: '#15803D' }}>Rent: ₹{room.price} per 12-hour block</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTab('bookings');
+                            setRoomFilter(room.key);
+                          }}
+                          style={{
+                            marginTop: '0.5rem',
+                            background: 'none',
+                            border: '1px solid #86EFAC',
+                            padding: '0.2rem 0.5rem',
+                            borderRadius: '4px',
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                            color: '#166534',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          View Past Bookings
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Section B: Shared Hall Beds (Beds 1 to 5) */}
+          <div>
+            <h3 style={{ fontSize: '0.9rem', color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', margin: '0 0 0.75rem 0', fontWeight: 700 }}>
+              Shared Hall Single Beds (5 Units • ₹300 / bed / 12h)
+            </h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem' }}>
+              {[1, 2, 3, 4, 5].map(bedNum => {
+                const bedKey = `BED_${bedNum}` as const;
+                const activeData = getActiveUnitBooking(bedKey);
+                const b = activeData?.booking;
+                const state = activeData?.state;
+
+                return (
+                  <div
+                    key={bedNum}
+                    style={{
+                      padding: '1rem',
+                      borderRadius: '10px',
+                      backgroundColor: '#FFFFFF',
+                      border: `1.5px solid ${
+                        state === 'OCCUPIED_NOW' ? '#F87171' : state === 'PAYMENT_PENDING' ? '#FBBF24' : state === 'UPCOMING_CONFIRMED' ? '#60A5FA' : '#86EFAC'
+                      }`,
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.02)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <span style={{ fontSize: '1.15rem' }}>🛌</span>
+                        <h4 style={{ margin: 0, fontSize: '0.98rem', color: '#0369A1' }}>Bed #{bedNum}</h4>
+                      </div>
+                      <span style={{
+                        fontSize: '0.7rem',
+                        fontWeight: 700,
+                        padding: '0.15rem 0.45rem',
+                        borderRadius: '4px',
+                        backgroundColor: state === 'OCCUPIED_NOW' ? '#FEE2E2' : state === 'PAYMENT_PENDING' ? '#FEF3C7' : state === 'UPCOMING_CONFIRMED' ? '#EFF6FF' : '#DCFCE7',
+                        color: state === 'OCCUPIED_NOW' ? '#991B1B' : state === 'PAYMENT_PENDING' ? '#92400E' : state === 'UPCOMING_CONFIRMED' ? '#1E40AF' : '#166534'
+                      }}>
+                        {state === 'OCCUPIED_NOW' ? '🔴 OCCUPIED' : state === 'PAYMENT_PENDING' ? '🟡 PENDING' : state === 'UPCOMING_CONFIRMED' ? '🔵 RESERVED' : '🟢 OPEN'}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
+                      ₹300/12h • Shared Bathroom
+                    </div>
+
+                    {b ? (
+                      <div style={{ padding: '0.55rem', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0', fontSize: '0.8rem' }}>
+                        <div style={{ fontWeight: 700, color: 'var(--text-main)', marginBottom: '0.15rem' }}>{b.customerName}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.15rem' }}>
+                          ID: {b.bookingId}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: '#475569', marginBottom: '0.35rem' }}>
+                          {new Date(b.checkIn).toLocaleDateString()}
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.35rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedBooking(b)}
+                            style={{
+                              padding: '0.2rem 0.45rem',
+                              fontSize: '0.72rem',
+                              backgroundColor: '#E2E8F0',
+                              border: 'none',
+                              borderRadius: '4px',
+                              cursor: 'pointer',
+                              fontWeight: 600
+                            }}
+                          >
+                            Details
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('bookings');
+                              setRoomFilter(bedKey);
+                            }}
+                            style={{
+                              padding: '0.2rem 0.45rem',
+                              fontSize: '0.72rem',
+                              backgroundColor: '#E0F2FE',
+                              color: '#0369A1',
+                              border: '1px solid #BAE6FD',
+                              borderRadius: '4px',
+                              cursor: 'pointer',
+                              fontWeight: 600
+                            }}
+                          >
+                            Filter
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ padding: '0.55rem', backgroundColor: '#F0FDF4', borderRadius: '6px', border: '1px solid #DCFCE7', fontSize: '0.78rem', color: '#166534' }}>
+                        <span style={{ fontWeight: 600 }}>Available to book</span>
+                        <div style={{ marginTop: '0.35rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('bookings');
+                              setRoomFilter(bedKey);
+                            }}
+                            style={{
+                              background: 'none',
+                              border: '1px solid #86EFAC',
+                              padding: '0.15rem 0.4rem',
+                              borderRadius: '4px',
+                              fontSize: '0.7rem',
+                              fontWeight: 600,
+                              color: '#166534',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            Past History
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
 
         {/* Navigation Tabs */}
         <div
@@ -445,19 +940,35 @@ const OwnerDashboard: React.FC = () => {
         {/* Tab 1: Bookings Management */}
         {activeTab === 'bookings' && (
           <div className="card" style={{ padding: '1.5rem', backgroundColor: '#FFFDF9' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
-              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
                 <input
                   type="text"
-                  placeholder="Search name, phone, UTR, ID..."
+                  placeholder="Search devotee name, phone, UTR, ID..."
                   className="input-field"
-                  style={{ width: '280px' }}
+                  style={{ width: '250px' }}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
                 <select
                   className="input-field"
-                  style={{ width: '180px' }}
+                  style={{ width: '220px', fontWeight: 600, color: 'var(--text-main)' }}
+                  value={roomFilter}
+                  onChange={(e) => setRoomFilter(e.target.value)}
+                >
+                  <option value="ALL">All Rooms & Beds (7 Units)</option>
+                  <option value="ROOM_1">🛏️ Room 1 (Private AC Deluxe)</option>
+                  <option value="ROOM_2">🛏️ Room 2 (Private AC Deluxe)</option>
+                  <option value="HALL_ALL">🛌 Shared Hall (All Beds)</option>
+                  <option value="BED_1">🛌 Hall Bed #1</option>
+                  <option value="BED_2">🛌 Hall Bed #2</option>
+                  <option value="BED_3">🛌 Hall Bed #3</option>
+                  <option value="BED_4">🛌 Hall Bed #4</option>
+                  <option value="BED_5">🛌 Hall Bed #5</option>
+                </select>
+                <select
+                  className="input-field"
+                  style={{ width: '170px' }}
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
                 >
@@ -470,8 +981,95 @@ const OwnerDashboard: React.FC = () => {
                 </select>
               </div>
               <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                Showing <strong>{filteredBookings.length}</strong> bookings
+                Showing <strong>{filteredBookings.length}</strong> of <strong>{bookings.length}</strong> bookings
               </div>
+            </div>
+
+            {/* Quick Unit Filter Pills */}
+            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '1.25rem', borderBottom: '1px solid #F1F5F9', paddingBottom: '0.85rem' }}>
+              <button
+                type="button"
+                onClick={() => setRoomFilter('ALL')}
+                style={{
+                  padding: '0.25rem 0.65rem',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  borderRadius: '16px',
+                  border: `1.5px solid ${roomFilter === 'ALL' ? 'var(--color-primary)' : '#CBD5E0'}`,
+                  backgroundColor: roomFilter === 'ALL' ? 'var(--color-primary)' : '#FFFFFF',
+                  color: roomFilter === 'ALL' ? '#FFFFFF' : '#4A5568',
+                  cursor: 'pointer'
+                }}
+              >
+                All Accommodations ({bookings.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoomFilter('ROOM_1')}
+                style={{
+                  padding: '0.25rem 0.65rem',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  borderRadius: '16px',
+                  border: `1.5px solid ${roomFilter === 'ROOM_1' ? '#701A1E' : '#CBD5E0'}`,
+                  backgroundColor: roomFilter === 'ROOM_1' ? '#701A1E' : '#FFFFFF',
+                  color: roomFilter === 'ROOM_1' ? '#FFFFFF' : '#4A5568',
+                  cursor: 'pointer'
+                }}
+              >
+                🛏️ Room 1 ({bookings.filter(isRoom1Booking).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoomFilter('ROOM_2')}
+                style={{
+                  padding: '0.25rem 0.65rem',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  borderRadius: '16px',
+                  border: `1.5px solid ${roomFilter === 'ROOM_2' ? '#701A1E' : '#CBD5E0'}`,
+                  backgroundColor: roomFilter === 'ROOM_2' ? '#701A1E' : '#FFFFFF',
+                  color: roomFilter === 'ROOM_2' ? '#FFFFFF' : '#4A5568',
+                  cursor: 'pointer'
+                }}
+              >
+                🛏️ Room 2 ({bookings.filter(isRoom2Booking).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoomFilter('HALL_ALL')}
+                style={{
+                  padding: '0.25rem 0.65rem',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  borderRadius: '16px',
+                  border: `1.5px solid ${roomFilter === 'HALL_ALL' ? '#0284C7' : '#CBD5E0'}`,
+                  backgroundColor: roomFilter === 'HALL_ALL' ? '#0284C7' : '#FFFFFF',
+                  color: roomFilter === 'HALL_ALL' ? '#FFFFFF' : '#4A5568',
+                  cursor: 'pointer'
+                }}
+              >
+                🛌 Shared Hall ({bookings.filter(b => b.accommodationType === 'HALL').length})
+              </button>
+              {[1, 2, 3, 4, 5].map(n => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setRoomFilter(`BED_${n}`)}
+                  style={{
+                    padding: '0.25rem 0.55rem',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    borderRadius: '16px',
+                    border: `1.5px solid ${roomFilter === `BED_${n}` ? '#0284C7' : '#CBD5E0'}`,
+                    backgroundColor: roomFilter === `BED_${n}` ? '#0284C7' : '#FFFFFF',
+                    color: roomFilter === `BED_${n}` ? '#FFFFFF' : '#4A5568',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Bed #{n} ({bookings.filter(b => hasBedNumber(b, n)).length})
+                </button>
+              ))}
             </div>
 
             {loading ? (
@@ -482,63 +1080,82 @@ const OwnerDashboard: React.FC = () => {
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                {filteredBookings.map((b) => (
-                  <div
-                    key={b._id}
-                    className="card"
-                    style={{
-                      padding: '1.25rem',
-                      borderLeft: `5px solid ${
-                        b.bookingStatus === 'CONFIRMED'
-                          ? 'var(--status-confirmed)'
-                          : b.bookingStatus === 'PAYMENT_SUBMITTED'
-                          ? 'var(--status-submitted)'
-                          : b.bookingStatus === 'REJECTED'
-                          ? 'var(--status-rejected)'
-                          : 'var(--status-pending)'
-                      }`
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
-                      <div style={{ flex: '1 1 300px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.25rem' }}>
-                          <h3 style={{ margin: 0, fontSize: '1.15rem' }}>{b.customerName}</h3>
-                          <span
-                            className={`badge ${
-                              b.bookingStatus === 'CONFIRMED'
-                                ? 'badge-confirmed'
-                                : b.bookingStatus === 'PAYMENT_SUBMITTED'
-                                ? 'badge-submitted'
-                                : b.bookingStatus === 'REJECTED'
-                                ? 'badge-rejected'
-                                : 'badge-pending'
-                            }`}
-                          >
-                            {b.bookingStatus.replace(/_/g, ' ')}
-                          </span>
-                        </div>
+                {filteredBookings.map((b) => {
+                  const roomDetails = getBookingRoomDetails(b);
+                  return (
+                    <div
+                      key={b._id}
+                      className="card"
+                      style={{
+                        padding: '1.25rem',
+                        borderLeft: `5px solid ${
+                          b.bookingStatus === 'CONFIRMED'
+                            ? 'var(--status-confirmed)'
+                            : b.bookingStatus === 'PAYMENT_SUBMITTED'
+                            ? 'var(--status-submitted)'
+                            : b.bookingStatus === 'REJECTED'
+                            ? 'var(--status-rejected)'
+                            : 'var(--status-pending)'
+                        }`
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
+                        <div style={{ flex: '1 1 300px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.25rem' }}>
+                            <h3 style={{ margin: 0, fontSize: '1.15rem' }}>{b.customerName}</h3>
+                            <span
+                              className={`badge ${
+                                b.bookingStatus === 'CONFIRMED'
+                                  ? 'badge-confirmed'
+                                  : b.bookingStatus === 'PAYMENT_SUBMITTED'
+                                  ? 'badge-submitted'
+                                  : b.bookingStatus === 'REJECTED'
+                                  ? 'badge-rejected'
+                                  : 'badge-pending'
+                              }`}
+                            >
+                              {b.bookingStatus.replace(/_/g, ' ')}
+                            </span>
+                          </div>
 
-                        <p style={{ margin: '0.25rem 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                          <strong>ID:</strong> {b.bookingId} | <strong>Phone:</strong> {b.phone}
-                        </p>
-                        <p style={{ margin: '0.25rem 0', fontSize: '0.875rem' }}>
-                          <strong>Stay:</strong> {new Date(b.checkIn).toLocaleString()} → {new Date(b.checkOut).toLocaleString()}
-                        </p>
-                        <p style={{ margin: '0.25rem 0', fontSize: '0.875rem' }}>
-                          <strong>Accommodation:</strong> {b.accommodationType === 'HALL' ? 'Shared Hall (Bed Booking)' : 'Private Room'} |{' '}
-                          <strong>Guests:</strong> {b.adults} Adults, {b.children} Child | <strong>Amount:</strong> ₹{b.totalAmount}
-                        </p>
-                        {b.paymentReference && (
-                          <p style={{ margin: '0.25rem 0', fontSize: '0.85rem', color: '#1E40AF', fontWeight: 600 }}>
-                            UTR / Ref: {b.paymentReference} ({b.paymentStatus})
+                          {/* Room Booked Highlight Badge */}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', margin: '0.35rem 0' }}>
+                            <span style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              padding: '0.25rem 0.65rem',
+                              borderRadius: '6px',
+                              backgroundColor: roomDetails.bgColor,
+                              color: roomDetails.badgeColor,
+                              fontWeight: 700,
+                              fontSize: '0.86rem',
+                              border: `1.5px solid ${roomDetails.borderColor}`
+                            }}>
+                              {roomDetails.isHall ? '🛌' : '🛏️'} {roomDetails.roomLabel}
+                            </span>
+                            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                              • 👥 {b.adults} Adults{b.children > 0 ? `, ${b.children} Child` : ''} • 💰 ₹{b.totalAmount}
+                            </span>
+                          </div>
+
+                          <p style={{ margin: '0.2rem 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                            <strong>ID:</strong> {b.bookingId} | <strong>Phone:</strong> {b.phone}
                           </p>
-                        )}
-                        {b.adminNotes && (
-                          <p style={{ margin: '0.25rem 0', fontSize: '0.8rem', color: '#B91C1C' }}>
-                            Notes: {b.adminNotes}
+                          <p style={{ margin: '0.2rem 0', fontSize: '0.84rem', color: '#475569' }}>
+                            <strong>Stay:</strong> {new Date(b.checkIn).toLocaleString()} → {new Date(b.checkOut).toLocaleString()}
                           </p>
-                        )}
-                      </div>
+                          {b.paymentReference && (
+                            <p style={{ margin: '0.25rem 0', fontSize: '0.85rem', color: '#1E40AF', fontWeight: 600 }}>
+                              UTR / Ref: {b.paymentReference} ({b.paymentStatus})
+                            </p>
+                          )}
+                          {b.adminNotes && (
+                            <p style={{ margin: '0.25rem 0', fontSize: '0.8rem', color: '#B91C1C' }}>
+                              Notes: {b.adminNotes}
+                            </p>
+                          )}
+                        </div>
 
                       {/* Action Buttons */}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', minWidth: '180px' }}>
@@ -593,7 +1210,8 @@ const OwnerDashboard: React.FC = () => {
                       </div>
                     </div>
                   </div>
-                ))}
+                );
+              })}
               </div>
             )}
           </div>
@@ -617,23 +1235,41 @@ const OwnerDashboard: React.FC = () => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                 {bookings
                   .filter(b => b.bookingStatus === 'PAYMENT_SUBMITTED' || b.paymentStatus === 'SUBMITTED')
-                  .map((b) => (
-                    <div key={b._id} className="card" style={{ padding: '1.25rem', borderLeft: '4px solid #2563EB' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-                        <div>
-                          <h3 style={{ margin: 0, fontSize: '1.15rem' }}>{b.customerName}</h3>
-                          <p style={{ margin: '0.2rem 0', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                            Booking ID: <strong>{b.bookingId}</strong> | Phone: <strong>{b.phone}</strong>
-                          </p>
-                          <div style={{ backgroundColor: '#EFF6FF', padding: '0.5rem 0.75rem', borderRadius: '6px', margin: '0.5rem 0' }}>
-                            <span style={{ fontSize: '0.85rem', color: '#1E40AF' }}>
-                              Submitted UTR / Ref: <strong>{b.paymentReference || 'Not provided'}</strong>
-                            </span>
-                            <div style={{ fontSize: '0.85rem', color: '#1E40AF', marginTop: '0.2rem' }}>
-                              Amount Expected: <strong>₹{b.totalAmount}</strong>
+                  .map((b) => {
+                    const roomDetails = getBookingRoomDetails(b);
+                    return (
+                      <div key={b._id} className="card" style={{ padding: '1.25rem', borderLeft: '4px solid #2563EB' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                              <h3 style={{ margin: 0, fontSize: '1.15rem' }}>{b.customerName}</h3>
+                              <span style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                padding: '0.2rem 0.6rem',
+                                borderRadius: '6px',
+                                backgroundColor: roomDetails.bgColor,
+                                color: roomDetails.badgeColor,
+                                fontWeight: 700,
+                                fontSize: '0.82rem',
+                                border: `1.5px solid ${roomDetails.borderColor}`
+                              }}>
+                                {roomDetails.isHall ? '🛌' : '🛏️'} {roomDetails.roomLabel}
+                              </span>
+                            </div>
+                            <p style={{ margin: '0.2rem 0', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                              Booking ID: <strong>{b.bookingId}</strong> | Phone: <strong>{b.phone}</strong> | Stay: {new Date(b.checkIn).toLocaleDateString()}
+                            </p>
+                            <div style={{ backgroundColor: '#EFF6FF', padding: '0.5rem 0.75rem', borderRadius: '6px', margin: '0.5rem 0' }}>
+                              <span style={{ fontSize: '0.85rem', color: '#1E40AF' }}>
+                                Submitted UTR / Ref: <strong>{b.paymentReference || 'Not provided'}</strong>
+                              </span>
+                              <div style={{ fontSize: '0.85rem', color: '#1E40AF', marginTop: '0.2rem' }}>
+                                Amount Expected: <strong>₹{b.totalAmount}</strong>
+                              </div>
                             </div>
                           </div>
-                        </div>
 
                         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                           <a href={`tel:${b.phone}`} className="btn btn-secondary" style={{ padding: '0.45rem 0.85rem', fontSize: '0.85rem' }}>
@@ -656,7 +1292,8 @@ const OwnerDashboard: React.FC = () => {
                         </div>
                       </div>
                     </div>
-                  ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -665,75 +1302,211 @@ const OwnerDashboard: React.FC = () => {
         {/* Tab 3: Room & Bed Management */}
         {activeTab === 'rooms' && (
           <div className="card" style={{ padding: '1.5rem', backgroundColor: '#FFFDF9' }}>
-            <h2 style={{ fontSize: '1.25rem', marginBottom: '0.5rem', color: 'var(--color-primary)' }}>
-              Room & Bed Inventory Controls
-            </h2>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '1.5rem' }}>
-              Toggle active availability of rooms and hall beds. Disabled accommodations cannot be selected or booked by visitors on the public site.
-            </p>
+            <div style={{ marginBottom: '1.5rem', borderBottom: '1px solid #F1F5F9', paddingBottom: '1rem' }}>
+              <h2 style={{ fontSize: '1.35rem', marginBottom: '0.35rem', color: 'var(--color-primary)' }}>
+                🛏️ Room & Bed Inventory Controls & Live Occupancy
+              </h2>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: 0 }}>
+                Manage what rooms customers can book (Room 1, Room 2, and Hall Beds 1–5), toggle maintenance availability, and inspect who currently booked each unit.
+              </p>
+            </div>
 
-            <h3 style={{ fontSize: '1rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.75rem' }}>
-              Private Rooms
+            {/* Section 1: Private Rooms */}
+            <h3 style={{ fontSize: '1rem', color: 'var(--color-primary)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.85rem', fontWeight: 800 }}>
+              Private AC Deluxe Rooms (Room 1 & Room 2 • ₹1,000 / 12h)
             </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-              {inventory?.accommodations.map((acc) => (
-                <div key={acc._id} className="card" style={{ padding: '1.25rem', border: '1px solid var(--border-color)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: '1.1rem' }}>{acc.name}</h4>
-                      <p style={{ margin: '0.2rem 0', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                        ₹{acc.pricePerDay} / day • Attached Bathroom
-                      </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.25rem', marginBottom: '2.25rem' }}>
+              {inventory?.accommodations.map((acc) => {
+                const isR1 = acc.name.toLowerCase().includes('room 1');
+                const unitKey = isR1 ? ('ROOM_1' as const) : ('ROOM_2' as const);
+                const activeData = getActiveUnitBooking(unitKey);
+                const b = activeData?.booking;
+                const state = activeData?.state;
+
+                return (
+                  <div key={acc._id} className="card" style={{ padding: '1.35rem', border: '1.5px solid var(--border-color)', borderRadius: '12px', backgroundColor: '#FFFFFF' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.75rem' }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <span style={{ fontSize: '1.35rem' }}>🛏️</span>
+                          <h4 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--color-primary)' }}>{acc.name}</h4>
+                        </div>
+                        <p style={{ margin: '0.25rem 0', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                          ₹{acc.pricePerDay} / 12h block • Attached Bathroom • AC Deluxe
+                        </p>
+                        <p style={{ margin: '0.15rem 0', color: '#64748B', fontSize: '0.8rem' }}>
+                          👥 Allowed: Max 2 Adults + up to 2 Children under 15
+                        </p>
+                      </div>
+
                       <span className={`badge ${acc.active ? 'badge-confirmed' : 'badge-rejected'}`}>
                         {acc.active ? 'Open for Booking' : 'Closed / Maintenance'}
                       </span>
                     </div>
+
+                    {/* What Devotee Booked Status Box */}
+                    <div style={{ backgroundColor: '#F8FAFC', padding: '0.85rem', borderRadius: '8px', border: '1px solid #E2E8F0', marginBottom: '1rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                        <span style={{ fontSize: '0.78rem', textTransform: 'uppercase', fontWeight: 700, color: '#64748B' }}>
+                          Live Occupancy Status
+                        </span>
+                        <span style={{
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                          padding: '0.15rem 0.5rem',
+                          borderRadius: '4px',
+                          backgroundColor: state === 'OCCUPIED_NOW' ? '#FEE2E2' : state === 'PAYMENT_PENDING' ? '#FEF3C7' : state === 'UPCOMING_CONFIRMED' ? '#EFF6FF' : '#DCFCE7',
+                          color: state === 'OCCUPIED_NOW' ? '#991B1B' : state === 'PAYMENT_PENDING' ? '#92400E' : state === 'UPCOMING_CONFIRMED' ? '#1E40AF' : '#166534'
+                        }}>
+                          {state === 'OCCUPIED_NOW' ? '🔴 OCCUPIED NOW' : state === 'PAYMENT_PENDING' ? '🟡 PAYMENT SUBMITTED' : state === 'UPCOMING_CONFIRMED' ? '🔵 UPCOMING STAY' : '🟢 VACANT / AVAILABLE'}
+                        </span>
+                      </div>
+
+                      {b ? (
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <strong style={{ fontSize: '0.92rem', color: 'var(--text-main)' }}>{b.customerName}</strong>
+                            <a href={`tel:${b.phone}`} style={{ fontSize: '0.82rem', color: 'var(--color-primary)', textDecoration: 'none', fontWeight: 600 }}>
+                              📞 {b.phone}
+                            </a>
+                          </div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                            Booking ID: <strong>{b.bookingId}</strong> • Amount: <strong>₹{b.totalAmount}</strong>
+                          </div>
+                          <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '0.2rem' }}>
+                            Stay: {new Date(b.checkIn).toLocaleString()} → {new Date(b.checkOut).toLocaleString()}
+                          </div>
+                          <div style={{ marginTop: '0.5rem' }}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedBooking(b)}
+                              className="btn"
+                              style={{ padding: '0.25rem 0.6rem', fontSize: '0.75rem', backgroundColor: '#E2E8F0', color: '#334155' }}
+                            >
+                              🔍 View Full Booking
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p style={{ margin: 0, fontSize: '0.82rem', color: '#166534' }}>
+                          No active occupant right now. Room is free and bookable by devotees.
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Maintenance Toggle */}
                     <button
                       onClick={() => handleToggleInventory('accommodation', acc._id)}
                       className="btn"
                       style={{
-                        padding: '0.45rem 0.85rem',
-                        fontSize: '0.8rem',
+                        width: '100%',
+                        padding: '0.5rem 0.85rem',
+                        fontSize: '0.85rem',
+                        fontWeight: 600,
                         backgroundColor: acc.active ? '#FEE2E2' : '#DCFCE7',
                         color: acc.active ? '#991B1B' : '#166534'
                       }}
                     >
-                      {acc.active ? 'Disable' : 'Activate'}
+                      {acc.active ? '🔒 Disable Room for Maintenance' : '🔓 Enable Room for Booking'}
                     </button>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
-            <h3 style={{ fontSize: '1rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.75rem' }}>
-              Shared Hall Beds (5 Beds)
+            {/* Section 2: Shared Hall Beds */}
+            <h3 style={{ fontSize: '1rem', color: '#0369A1', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.85rem', fontWeight: 800 }}>
+              Shared Hall Single Beds (5 Beds: Bed #1 to Bed #5 • ₹300 / 12h)
             </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
-              {inventory?.beds.map((bed) => (
-                <div key={bed._id} className="card" style={{ padding: '1rem', textAlign: 'center', border: '1px solid var(--border-color)' }}>
-                  <div style={{ fontSize: '1.5rem', marginBottom: '0.25rem' }}>🛏️</div>
-                  <h4 style={{ margin: 0, fontSize: '1rem' }}>Bed #{bed.bedNumber}</h4>
-                  <p style={{ margin: '0.2rem 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>₹{bed.pricePerDay} / day</p>
-                  <div style={{ margin: '0.5rem 0' }}>
-                    <span className={`badge ${bed.active ? 'badge-confirmed' : 'badge-rejected'}`}>
-                      {bed.active ? 'Active' : 'Locked'}
-                    </span>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', margin: '0 0 1rem 0' }}>
+              Clean shared hall with normal/shared bathroom. Devotees can book individual single beds from Bed #1 to Bed #5.
+            </p>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem' }}>
+              {inventory?.beds.map((bed) => {
+                const bedKey = `BED_${bed.bedNumber}` as const;
+                const activeData = getActiveUnitBooking(bedKey);
+                const b = activeData?.booking;
+                const state = activeData?.state;
+
+                return (
+                  <div key={bed._id} className="card" style={{ padding: '1.15rem', border: '1.5px solid var(--border-color)', borderRadius: '10px', backgroundColor: '#FFFFFF' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <span style={{ fontSize: '1.3rem' }}>🛌</span>
+                        <h4 style={{ margin: 0, fontSize: '1.05rem', color: '#0369A1' }}>Bed #{bed.bedNumber}</h4>
+                      </div>
+                      <span className={`badge ${bed.active ? 'badge-confirmed' : 'badge-rejected'}`} style={{ fontSize: '0.72rem' }}>
+                        {bed.active ? 'Active' : 'Locked'}
+                      </span>
+                    </div>
+
+                    <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      ₹{bed.pricePerDay} / 12h • Shared Bath
+                    </p>
+
+                    {/* What Devotee Booked Status Box */}
+                    <div style={{ backgroundColor: '#F8FAFC', padding: '0.65rem', borderRadius: '6px', border: '1px solid #E2E8F0', marginBottom: '0.75rem', fontSize: '0.8rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
+                        <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748B' }}>STATUS</span>
+                        <span style={{
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          padding: '0.1rem 0.4rem',
+                          borderRadius: '4px',
+                          backgroundColor: state === 'OCCUPIED_NOW' ? '#FEE2E2' : state === 'PAYMENT_PENDING' ? '#FEF3C7' : state === 'UPCOMING_CONFIRMED' ? '#EFF6FF' : '#DCFCE7',
+                          color: state === 'OCCUPIED_NOW' ? '#991B1B' : state === 'PAYMENT_PENDING' ? '#92400E' : state === 'UPCOMING_CONFIRMED' ? '#1E40AF' : '#166534'
+                        }}>
+                          {state === 'OCCUPIED_NOW' ? '🔴 OCCUPIED' : state === 'PAYMENT_PENDING' ? '🟡 PENDING' : state === 'UPCOMING_CONFIRMED' ? '🔵 RESERVED' : '🟢 OPEN'}
+                        </span>
+                      </div>
+
+                      {b ? (
+                        <div>
+                          <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{b.customerName}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>ID: {b.bookingId}</div>
+                          <div style={{ fontSize: '0.75rem', color: '#475569' }}>{new Date(b.checkIn).toLocaleDateString()}</div>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedBooking(b)}
+                            style={{
+                              marginTop: '0.35rem',
+                              padding: '0.2rem 0.5rem',
+                              fontSize: '0.72rem',
+                              backgroundColor: '#E2E8F0',
+                              border: 'none',
+                              borderRadius: '4px',
+                              cursor: 'pointer',
+                              fontWeight: 600
+                            }}
+                          >
+                            Details
+                          </button>
+                        </div>
+                      ) : (
+                        <span style={{ color: '#166534', fontWeight: 600, fontSize: '0.78rem' }}>
+                          Available for booking
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      onClick={() => handleToggleInventory('bed', bed._id)}
+                      className="btn"
+                      style={{
+                        width: '100%',
+                        padding: '0.35rem 0.5rem',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        backgroundColor: bed.active ? '#FEE2E2' : '#DCFCE7',
+                        color: bed.active ? '#991B1B' : '#166534'
+                      }}
+                    >
+                      {bed.active ? '🔒 Block Bed' : '🔓 Unblock Bed'}
+                    </button>
                   </div>
-                  <button
-                    onClick={() => handleToggleInventory('bed', bed._id)}
-                    className="btn"
-                    style={{
-                      width: '100%',
-                      padding: '0.35rem 0.5rem',
-                      fontSize: '0.75rem',
-                      backgroundColor: bed.active ? '#FEE2E2' : '#DCFCE7',
-                      color: bed.active ? '#991B1B' : '#166534'
-                    }}
-                  >
-                    {bed.active ? 'Block Bed' : 'Unblock Bed'}
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -751,35 +1524,50 @@ const OwnerDashboard: React.FC = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               {bookings
                 .filter(b => b.bookingStatus === 'CONFIRMED')
-                .map((b) => (
-                  <div
-                    key={b._id}
-                    style={{
-                      padding: '1rem',
-                      backgroundColor: '#FFFFFF',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border-color)',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '0.5rem'
-                    }}
-                  >
-                    <div>
-                      <strong>{new Date(b.checkIn).toLocaleDateString()} → {new Date(b.checkOut).toLocaleDateString()}</strong>
-                      <span style={{ marginLeft: '0.75rem', color: 'var(--color-primary)', fontWeight: 600 }}>
-                        {b.accommodationType === 'HALL' ? 'Shared Hall' : 'Private Room'}
-                      </span>
-                      <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-                        Guest: {b.customerName} ({b.phone}) • {b.adults} Adults
+                .map((b) => {
+                  const roomDetails = getBookingRoomDetails(b);
+                  return (
+                    <div
+                      key={b._id}
+                      style={{
+                        padding: '1rem',
+                        backgroundColor: '#FFFFFF',
+                        borderRadius: '8px',
+                        border: '1px solid var(--border-color)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.5rem'
+                      }}
+                    >
+                      <div>
+                        <strong>{new Date(b.checkIn).toLocaleDateString()} → {new Date(b.checkOut).toLocaleDateString()}</strong>
+                        <span style={{
+                          marginLeft: '0.75rem',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.3rem',
+                          padding: '0.15rem 0.5rem',
+                          borderRadius: '6px',
+                          backgroundColor: roomDetails.bgColor,
+                          color: roomDetails.badgeColor,
+                          fontWeight: 700,
+                          fontSize: '0.82rem',
+                          border: `1px solid ${roomDetails.borderColor}`
+                        }}>
+                          {roomDetails.isHall ? '🛌' : '🛏️'} {roomDetails.roomLabel}
+                        </span>
+                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                          Guest: {b.customerName} ({b.phone}) • {b.adults} Adults
+                        </div>
                       </div>
+                      <a href={`tel:${b.phone}`} className="btn btn-secondary" style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}>
+                        📞 Call
+                      </a>
                     </div>
-                    <a href={`tel:${b.phone}`} className="btn btn-secondary" style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}>
-                      📞 Call
-                    </a>
-                  </div>
-                ))}
+                  );
+                })}
             </div>
           </div>
         )}
@@ -951,7 +1739,33 @@ const OwnerDashboard: React.FC = () => {
                 <div><strong>Check-in:</strong> {new Date(selectedBooking.checkIn).toLocaleString()}</div>
                 <div><strong>Check-out:</strong> {new Date(selectedBooking.checkOut).toLocaleString()}</div>
                 <div><strong>Guests:</strong> {selectedBooking.adults} Adults, {selectedBooking.children} Children</div>
-                <div><strong>Accommodation:</strong> {selectedBooking.accommodationType}</div>
+                {(() => {
+                  const modalRoom = getBookingRoomDetails(selectedBooking);
+                  return (
+                    <div>
+                      <strong>Room Booked:</strong>{' '}
+                      <span style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        padding: '0.2rem 0.6rem',
+                        borderRadius: '6px',
+                        backgroundColor: modalRoom.bgColor,
+                        color: modalRoom.badgeColor,
+                        fontWeight: 700,
+                        fontSize: '0.88rem',
+                        border: `1.5px solid ${modalRoom.borderColor}`
+                      }}>
+                        {modalRoom.isHall ? '🛌' : '🛏️'} {modalRoom.roomLabel}
+                      </span>
+                      {selectedBooking.accommodationId && typeof selectedBooking.accommodationId === 'object' && selectedBooking.accommodationId.description && (
+                        <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+                          {selectedBooking.accommodationId.description}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
                 <div><strong>Base Fare:</strong> ₹{selectedBooking.baseAmount}</div>
                 <div><strong>GST Amount:</strong> ₹{selectedBooking.gstAmount}</div>
                 <div><strong>Total Amount:</strong> ₹{selectedBooking.totalAmount}</div>

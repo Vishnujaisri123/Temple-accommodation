@@ -30,4 +30,6 @@ const accommodationSchema = new Schema({
   active: { type: Boolean, default: true }
 }, { timestamps: true });
 
+accommodationSchema.index({ active: 1 });
+
 export const Accommodation = mongoose.model<IAccommodation>('Accommodation', accommodationSchema);

@@ -186,10 +186,11 @@ const SceneContent: React.FC<SceneContentProps> = ({
 
     getInterpolatedWaypoints(p, _tempCamPos, _tempLookAt);
 
-    // Subtle gentle breathing motion when idle at exterior or darshan
+    // Subtle gentle breathing motion only when idle at exterior or darshan
+    const elapsedSeconds = typeof performance !== 'undefined' ? performance.now() * 0.001 : 0;
     const idleWeight = p < 0.15 ? (1 - p / 0.15) : (p > 0.88 ? (p - 0.88) / 0.12 : 0);
-    const idleSwayX = Math.sin(state.clock.elapsedTime * 0.75) * 0.003 * idleWeight;
-    const idleSwayY = Math.cos(state.clock.elapsedTime * 0.9) * 0.002 * idleWeight;
+    const idleSwayX = idleWeight > 0.001 ? Math.sin(elapsedSeconds * 0.75) * 0.003 * idleWeight : 0;
+    const idleSwayY = idleWeight > 0.001 ? Math.cos(elapsedSeconds * 0.9) * 0.002 * idleWeight : 0;
 
     state.camera.position.set(_tempCamPos.x + idleSwayX, _tempCamPos.y + idleSwayY, _tempCamPos.z);
     state.camera.lookAt(_tempLookAt.x, _tempLookAt.y, _tempLookAt.z);
@@ -607,6 +608,10 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
 
   const [activeAngleLabel, setActiveAngleLabel] = useState<string>('Front Entrance');
   const [webglSupported, setWebglSupported] = useState<boolean>(true);
+  const [isInView, setIsInView] = useState<boolean>(true);
+  const [isDocumentVisible, setIsDocumentVisible] = useState<boolean>(
+    typeof document !== 'undefined' ? document.visibilityState === 'visible' : true
+  );
   const [diagnostics, setDiagnostics] = useState<{
     webglSupported: boolean;
     webglRenderer: string;
@@ -620,6 +625,43 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
     templeUrl: TEMPLE_MODEL_PATH,
     swamyUrl: SWAMY_MODEL_PATH
   });
+
+  // Tab visibility listener: halt 3D render loop when tab is hidden or minimized
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      setIsDocumentVisible(document.visibilityState === 'visible');
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
+  // Viewport intersection observer: halt 3D render loop completely when scrolled away
+  // Drops GPU/CPU load to 0% when browsing rooms, filling booking forms, or in owner dashboard
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setIsInView(entry.isIntersecting);
+        }
+      },
+      {
+        rootMargin: '120px 0px 120px 0px', // Pre-wake 3D canvas 120px before entering viewport
+        threshold: 0
+      }
+    );
+
+    observer.observe(container);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
 
   // Interactive mouse drag state
   const isDragging = useRef(false);
@@ -845,12 +887,13 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
             backgroundColor: '#120C0A'
           }}
         >
-          {/* Full-Screen 3D Canvas */}
+          {/* Full-Screen 3D Canvas - Pauses when off-screen or tab hidden for zero CPU/GPU overhead */}
           <Canvas
             camera={{ position: [0, 0.22, 2.25], fov: 46, near: 0.05, far: 25 }}
-            dpr={[1, Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 1.5)]}
+            dpr={[1, Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 1.25)]}
+            frameloop={isInView && isDocumentVisible ? 'always' : 'never'}
             gl={{
-              powerPreference: 'high-performance',
+              powerPreference: 'default',
               antialias: true,
               alpha: true,
               stencil: false,

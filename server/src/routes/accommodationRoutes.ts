@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { Accommodation } from '../models/Accommodation';
+import { handleServerError } from '../utils/security';
 
 const router = Router();
 
@@ -9,7 +10,7 @@ router.get('/', async (req, res) => {
     const accommodations = await Accommodation.find({ active: true });
     res.json({ success: true, data: accommodations });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+    handleServerError(res, error, 'Error retrieving accommodations.');
   }
 });
 

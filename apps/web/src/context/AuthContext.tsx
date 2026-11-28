@@ -5,6 +5,7 @@ interface OwnerInfo {
   username: string;
   email: string;
   role: string;
+  isEmailVerified?: boolean;
   lastLogin?: string;
 }
 
@@ -18,6 +19,10 @@ interface AuthContextType {
   login: (username: string, password: string) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
   refreshSession: () => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<{ success: boolean; message: string }>;
+  resetPassword: (token: string, newPassword: string) => Promise<{ success: boolean; message: string }>;
+  verifyEmail: (token: string) => Promise<{ success: boolean; message: string }>;
+  resendVerification: () => Promise<{ success: boolean; message: string }>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -113,6 +118,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await fetch(`${API_BASE}/admin/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ username, password })
       });
 
@@ -127,8 +133,79 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         return { success: false, message: data.message || 'Authentication failed.' };
       }
+    } catch (err: any) {
+      console.error('Owner login connection error:', err);
+      const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+      const message = isLocal
+        ? 'Unable to connect to the backend server (http://localhost:5000). Please ensure the backend server is running.'
+        : 'Unable to connect to the authentication service. Please check your internet connection.';
+      return { success: false, message };
+    }
+  };
+
+  const requestPasswordReset = async (email: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/admin/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email })
+      });
+      const data = await res.json();
+      return { success: data.success, message: data.message || 'Password reset request processed.' };
     } catch {
-      return { success: false, message: 'Unable to connect to the authentication service. Please check your internet connection.' };
+      return { success: false, message: 'Failed to connect to the password reset service.' };
+    }
+  };
+
+  const resetPassword = async (resetToken: string, newPassword: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/admin/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ token: resetToken, newPassword })
+      });
+      const data = await res.json();
+      return { success: data.success, message: data.message || 'Password reset complete.' };
+    } catch {
+      return { success: false, message: 'Failed to reset password.' };
+    }
+  };
+
+  const verifyEmail = async (verificationToken: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/admin/verify-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ token: verificationToken })
+      });
+      const data = await res.json();
+      if (data.success && owner) {
+        setOwner({ ...owner, isEmailVerified: true });
+      }
+      return { success: data.success, message: data.message || 'Email verification complete.' };
+    } catch {
+      return { success: false, message: 'Failed to verify email.' };
+    }
+  };
+
+  const resendVerification = async () => {
+    if (!token) return { success: false, message: 'Authentication required.' };
+    try {
+      const res = await fetch(`${API_BASE}/admin/resend-verification`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        credentials: 'include'
+      });
+      const data = await res.json();
+      return { success: data.success, message: data.message || 'Verification email sent.' };
+    } catch {
+      return { success: false, message: 'Failed to resend verification email.' };
     }
   };
 
@@ -143,7 +220,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsDashboardActive,
         login,
         logout,
-        refreshSession
+        refreshSession,
+        requestPasswordReset,
+        resetPassword,
+        verifyEmail,
+        resendVerification
       }}
     >
       {children}

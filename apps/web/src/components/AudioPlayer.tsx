@@ -3,13 +3,12 @@ import { useState, useEffect, useRef } from 'react';
 const AudioPlayer = () => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [hasInteracted, setHasInteracted] = useState(false);
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
 
-    audio.volume = 0.8; // Increased volume as requested
+    audio.volume = 0.8;
 
     const handlePlay = () => setIsPlaying(true);
     const handlePause = () => setIsPlaying(false);
@@ -17,48 +16,42 @@ const AudioPlayer = () => {
     audio.addEventListener('play', handlePlay);
     audio.addEventListener('pause', handlePause);
 
-    // Modern browsers block autoplay until the user interacts with the page.
-    // We will attempt to play it immediately, but if it fails, we wait for a click.
+    // Modern browsers block autoplay until user interacts.
+    // Try play once, if blocked wait for the user's first passive interaction.
     const attemptPlay = () => {
-      audio.play().catch((error) => {
-        console.log("Autoplay prevented by browser. Waiting for user interaction.", error);
+      audio.play().catch(() => {
+        // Silently caught: waiting for devotee interaction
       });
     };
 
     attemptPlay();
 
-    // Listen for the first click anywhere on the document to start playing if it was blocked
     const handleFirstInteraction = () => {
-      if (!hasInteracted) {
-        attemptPlay();
-        setHasInteracted(true);
-        // Remove listener after first interaction
-        document.removeEventListener('click', handleFirstInteraction);
-      }
+      attemptPlay();
     };
 
-    document.addEventListener('click', handleFirstInteraction);
+    document.addEventListener('click', handleFirstInteraction, { once: true, passive: true });
 
     return () => {
       audio.removeEventListener('play', handlePlay);
       audio.removeEventListener('pause', handlePause);
       document.removeEventListener('click', handleFirstInteraction);
     };
-  }, [hasInteracted]);
+  }, []);
 
   const togglePlay = () => {
     if (audioRef.current) {
       if (isPlaying) {
         audioRef.current.pause();
       } else {
-        audioRef.current.play();
+        audioRef.current.play().catch(() => {});
       }
     }
   };
 
   return (
     <>
-      <audio ref={audioRef} src="/bgm.mp3" loop />
+      <audio ref={audioRef} src="/bgm.mp3" loop preload="metadata" />
       
       <button 
         onClick={togglePlay}

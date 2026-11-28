@@ -14,4 +14,6 @@ const bedSchema = new Schema({
   active: { type: Boolean, default: true }
 }, { timestamps: true });
 
+bedSchema.index({ active: 1, accommodationId: 1 });
+
 export const Bed = mongoose.model<IBed>('Bed', bedSchema);
