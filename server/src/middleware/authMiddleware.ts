@@ -39,7 +39,7 @@ export const requireOwnerAuth = async (req: AuthenticatedRequest, res: Response,
     const secret = getJwtSecret();
     const decoded = jwt.verify(token, secret) as JwtPayload;
 
-    if (!decoded || decoded.role !== 'OWNER') {
+    if (!decoded || (decoded.role !== 'OWNER' && decoded.role !== 'ADMIN')) {
       return res.status(403).json({
         success: false,
         message: 'Access forbidden: Insufficient administrative privileges.'
@@ -98,4 +98,18 @@ export const requireOwnerAuth = async (req: AuthenticatedRequest, res: Response,
       message: 'Invalid or malformed authorization token.'
     });
   }
+};
+
+/**
+ * Strict Owner Authorization: Requires strictly role === 'OWNER'.
+ * Ordinary 'ADMIN' or 'STAFF' accounts cannot access routes protected by this middleware.
+ */
+export const requireStrictOwner = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  if (!req.owner || req.owner.role !== 'OWNER') {
+    return res.status(403).json({
+      success: false,
+      message: 'Access forbidden: Only the primary property owner has authorization for this sensitive operation.'
+    });
+  }
+  next();
 };

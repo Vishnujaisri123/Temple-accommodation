@@ -357,6 +357,9 @@ const Booking: React.FC = () => {
       const data = await res.json();
 
       if (data.success && data.url) {
+        if (bookingResponse.bookingAccessToken) {
+          sessionStorage.setItem(`booking_token_${bookingResponse.bookingId}`, bookingResponse.bookingAccessToken);
+        }
         window.location.href = data.url;
       } else {
         setErrorMessage(data.message || "Payment initiation failed. Please select another slot if unavailable.");
@@ -407,27 +410,30 @@ const Booking: React.FC = () => {
   }
 
   return (
-    <section className="animate-fade-in" style={{ padding: '3.5rem 1.5rem', maxWidth: '880px', margin: '0 auto' }}>
-      <div style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
-        <span style={{ fontSize: '0.85rem', textTransform: 'uppercase', color: 'var(--color-secondary)', fontWeight: 700, letterSpacing: '0.05em' }}>
-          Pilgrim Reservation
+    <section className="animate-fade-in" style={{ padding: '4rem 1.5rem 5rem', maxWidth: '860px', margin: '0 auto' }}>
+      {/* Editorial Page Header */}
+      <div style={{ textAlign: 'center', marginBottom: '2.75rem' }}>
+        <span className="editorial-eyebrow" style={{ display: 'inline-block', marginBottom: '0.5rem' }}>
+          Sanctuary Reservation &bull; 12-Hour Darshan Slots
         </span>
-        <h1 className="heading-serif" style={{ fontSize: 'clamp(2rem, 4vw, 2.8rem)', color: 'var(--color-primary)', marginTop: '0.25rem' }}>
-          Temple Accommodation Booking
+        <h1 className="heading-serif" style={{ fontSize: 'clamp(2rem, 4vw, 2.75rem)', color: 'var(--color-primary)', margin: '0.25rem 0 0.5rem' }}>
+          Reserve Your Sacred Stay
         </h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', maxWidth: '580px', margin: '0.5rem auto 0 auto' }}>
-          Sacred stay just 200m from Sri Venkateswara Swamy Temple. Stays are scheduled in 12-hour intervals for devotee darshan convenience.
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', maxWidth: '560px', margin: '0 auto', lineHeight: 1.6 }}>
+          Located just 200 metres from Sri Venkateswara Swamy Temple. Stays are structured in tailored 12-hour slots for prayer and peaceful rest.
         </p>
       </div>
 
-      {/* Progress Steps Header */}
+      {/* Editorial Progress Stepper */}
       <div 
         style={{ 
           display: 'flex', 
           justifyContent: 'center', 
           alignItems: 'center', 
-          gap: 'clamp(0.4rem, 2.5vw, 1.25rem)', 
-          marginBottom: '2rem',
+          gap: 'clamp(0.75rem, 3vw, 2rem)', 
+          marginBottom: '2.5rem',
+          borderBottom: '1px solid var(--border-color)',
+          paddingBottom: '1.25rem',
           flexWrap: 'wrap'
         }}
         role="navigation"
@@ -444,40 +450,34 @@ const Booking: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             gap: '0.5rem',
-            background: step === 1 ? 'rgba(112, 26, 30, 0.08)' : 'transparent',
-            border: step === 1 ? '1px solid rgba(112, 26, 30, 0.2)' : '1px solid transparent',
-            padding: '0.45rem 0.75rem',
-            borderRadius: '10px',
-            color: step >= 1 ? 'var(--color-primary)' : '#A0AEC0',
-            fontWeight: step === 1 ? 700 : 600,
+            background: 'transparent',
+            border: 'none',
+            borderBottom: step === 1 ? '2px solid var(--color-primary)' : '2px solid transparent',
+            padding: '0.5rem 0.25rem',
+            color: step >= 1 ? 'var(--color-primary)' : 'var(--text-muted)',
+            fontWeight: step === 1 ? 600 : 500,
             cursor: step > 1 ? 'pointer' : 'default',
             transition: 'all 0.2s ease'
           }}
           title={step > 1 ? "Click to go back and edit stay or devotee details" : "Current step: Stay & Details"}
         >
           <span style={{ 
-            width: '28px', 
-            height: '28px', 
-            borderRadius: '50%', 
-            backgroundColor: step >= 1 ? 'var(--color-primary)' : '#E2E8F0', 
-            color: step >= 1 ? '#FFF' : '#718096', 
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'center', 
-            fontSize: '0.85rem',
-            fontWeight: 700
+            fontFamily: 'Cinzel, Georgia, serif', 
+            fontSize: '0.75rem', 
+            letterSpacing: '0.12em',
+            color: step === 1 ? 'var(--color-primary)' : 'var(--color-secondary)'
           }}>
-            {step > 1 ? '✓' : '1'}
+            01
           </span>
-          <div style={{ textAlign: 'left' }}>
-            <span style={{ display: 'block', fontSize: '0.92rem' }}>Stay & Details</span>
-            {step > 1 && (
-              <span style={{ fontSize: '0.72rem', color: 'var(--color-secondary)', fontWeight: 700 }}>Click to Edit ✏️</span>
-            )}
-          </div>
+          <span style={{ fontSize: '0.82rem', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+            Stay &amp; Details
+          </span>
+          {step > 1 && (
+            <span style={{ fontSize: '0.7rem', color: 'var(--color-secondary)', marginLeft: '0.2rem' }}>&bull; Edit</span>
+          )}
         </button>
 
-        <span style={{ color: '#CBD5E0', fontSize: '1.1rem', userSelect: 'none' }}>→</span>
+        <span style={{ color: 'var(--border-color)', fontSize: '0.8rem', userSelect: 'none' }}>/</span>
 
         {/* Step 2: Review */}
         <button
@@ -507,40 +507,34 @@ const Booking: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             gap: '0.5rem',
-            background: step === 2 ? 'rgba(112, 26, 30, 0.08)' : 'transparent',
-            border: step === 2 ? '1px solid rgba(112, 26, 30, 0.2)' : '1px solid transparent',
-            padding: '0.45rem 0.75rem',
-            borderRadius: '10px',
-            color: step >= 2 ? 'var(--color-primary)' : '#A0AEC0',
-            fontWeight: step === 2 ? 700 : 600,
+            background: 'transparent',
+            border: 'none',
+            borderBottom: step === 2 ? '2px solid var(--color-primary)' : '2px solid transparent',
+            padding: '0.5rem 0.25rem',
+            color: step >= 2 ? 'var(--color-primary)' : 'var(--text-muted)',
+            fontWeight: step === 2 ? 600 : 500,
             cursor: step === 3 || (step === 1 && Boolean(checkInDate && checkInTime && activeAccommodation)) ? 'pointer' : 'default',
             transition: 'all 0.2s ease'
           }}
           title={step === 3 ? "Click to go back and review booking details" : step === 1 ? "Click to proceed to Review" : "Current step: Review"}
         >
           <span style={{ 
-            width: '28px', 
-            height: '28px', 
-            borderRadius: '50%', 
-            backgroundColor: step >= 2 ? 'var(--color-primary)' : '#E2E8F0', 
-            color: step >= 2 ? '#FFF' : '#718096', 
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'center', 
-            fontSize: '0.85rem',
-            fontWeight: 700
+            fontFamily: 'Cinzel, Georgia, serif', 
+            fontSize: '0.75rem', 
+            letterSpacing: '0.12em',
+            color: step === 2 ? 'var(--color-primary)' : 'var(--color-secondary)'
           }}>
-            {step > 2 ? '✓' : '2'}
+            02
           </span>
-          <div style={{ textAlign: 'left' }}>
-            <span style={{ display: 'block', fontSize: '0.92rem' }}>Review</span>
-            {step === 3 && (
-              <span style={{ fontSize: '0.72rem', color: 'var(--color-secondary)', fontWeight: 700 }}>Click to Review ↩️</span>
-            )}
-          </div>
+          <span style={{ fontSize: '0.82rem', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+            Review &amp; Terms
+          </span>
+          {step === 3 && (
+            <span style={{ fontSize: '0.7rem', color: 'var(--color-secondary)', marginLeft: '0.2rem' }}>&bull; Review</span>
+          )}
         </button>
 
-        <span style={{ color: '#CBD5E0', fontSize: '1.1rem', userSelect: 'none' }}>→</span>
+        <span style={{ color: 'var(--border-color)', fontSize: '0.8rem', userSelect: 'none' }}>/</span>
 
         {/* Step 3: Payment */}
         <button
@@ -556,118 +550,121 @@ const Booking: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             gap: '0.5rem',
-            background: step === 3 ? 'rgba(112, 26, 30, 0.08)' : 'transparent',
-            border: step === 3 ? '1px solid rgba(112, 26, 30, 0.2)' : '1px solid transparent',
-            padding: '0.45rem 0.75rem',
-            borderRadius: '10px',
-            color: step === 3 ? 'var(--color-primary)' : '#A0AEC0',
-            fontWeight: step === 3 ? 700 : 500,
+            background: 'transparent',
+            border: 'none',
+            borderBottom: step === 3 ? '2px solid var(--color-primary)' : '2px solid transparent',
+            padding: '0.5rem 0.25rem',
+            color: step === 3 ? 'var(--color-primary)' : 'var(--text-muted)',
+            fontWeight: step === 3 ? 600 : 500,
             cursor: step < 3 && bookingResponse ? 'pointer' : 'default',
             transition: 'all 0.2s ease'
           }}
           title={step === 3 ? "Current step: Payment" : bookingResponse ? "Return to active payment screen" : "Complete review to access payment"}
         >
           <span style={{ 
-            width: '28px', 
-            height: '28px', 
-            borderRadius: '50%', 
-            backgroundColor: step === 3 ? 'var(--color-primary)' : '#E2E8F0', 
-            color: step === 3 ? '#FFF' : '#718096', 
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'center', 
-            fontSize: '0.85rem',
-            fontWeight: 700
+            fontFamily: 'Cinzel, Georgia, serif', 
+            fontSize: '0.75rem', 
+            letterSpacing: '0.12em',
+            color: step === 3 ? 'var(--color-primary)' : 'var(--color-secondary)'
           }}>
-            3
+            03
           </span>
-          <div style={{ textAlign: 'left' }}>
-            <span style={{ display: 'block', fontSize: '0.92rem' }}>Payment</span>
-          </div>
+          <span style={{ fontSize: '0.82rem', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+            Confirmation &amp; Payment
+          </span>
         </button>
       </div>
 
       {errorMessage && (
-        <div style={{ marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#FFF5F5', border: '1.5px solid #FEB2B2', borderRadius: '8px', color: '#C53030', fontWeight: 600, fontSize: '0.92rem' }}>
-          ⚠️ {errorMessage}
+        <div style={{ marginBottom: '1.75rem', padding: '1rem 1.25rem', backgroundColor: '#FAF5F2', border: '1px solid #D97706', borderRadius: 'var(--radius-sm)', color: '#92400E', fontSize: '0.9rem', lineHeight: 1.5 }}>
+          {errorMessage}
         </div>
       )}
 
-      <div className="card" style={{ padding: '2.25rem 2rem', backgroundColor: '#FFFFFF', borderRadius: '16px', boxShadow: '0 10px 30px rgba(0,0,0,0.06)' }}>
+      <div className="card" style={{ padding: '2.5rem 2.25rem', backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)' }}>
         {/* ==================================================== */}
         {/* STEP 1: DATE, TIME, INVENTORY & GUEST DETAILS */}
         {/* ==================================================== */}
         {step === 1 && (
           <form onSubmit={handleProceedToReview}>
             {/* 1. Accommodation Selection */}
-            <div id="accommodation-section" style={{ marginBottom: '1.75rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.65rem' }}>
+            <div id="accommodation-section" style={{ marginBottom: '2.25rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
                 <div>
-                  <label htmlFor="acc-type-select" style={{ display: 'block', fontSize: '0.98rem', fontWeight: 700, color: 'var(--color-primary)', margin: 0 }}>
+                  <label htmlFor="acc-type-select" style={{ display: 'block', fontSize: '1.05rem', fontFamily: 'Cormorant Garamond, serif', fontWeight: 600, color: 'var(--color-primary)', margin: 0 }}>
                     1. Select Accommodation Type
                   </label>
-                  <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                    Choose your preferred stay: AC Deluxe Private Rooms or Individual Shared Hall Beds (12-hour slots)
+                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    Choose between private suites (AC Deluxe) or individual shared hall beds.
                   </p>
                 </div>
 
-                {/* Filter Pills */}
+                {/* Filter Tabs */}
                 <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     onClick={() => setAccommodationFilter('ALL')}
                     style={{
-                      padding: '0.3rem 0.65rem',
-                      fontSize: '0.78rem',
+                      padding: '0.35rem 0.75rem',
+                      fontSize: '0.75rem',
+                      letterSpacing: '0.05em',
+                      textTransform: 'uppercase',
                       fontWeight: 600,
-                      borderRadius: '20px',
-                      border: `1.5px solid ${accommodationFilter === 'ALL' ? 'var(--color-primary)' : '#CBD5E0'}`,
+                      borderRadius: 'var(--radius-sm)',
+                      border: `1px solid ${accommodationFilter === 'ALL' ? 'var(--color-primary)' : 'var(--border-color)'}`,
                       backgroundColor: accommodationFilter === 'ALL' ? 'var(--color-primary)' : '#FFFFFF',
-                      color: accommodationFilter === 'ALL' ? '#FFFFFF' : '#4A5568',
-                      cursor: 'pointer'
+                      color: accommodationFilter === 'ALL' ? '#FFFFFF' : 'var(--text-muted)',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease'
                     }}
                   >
-                    🏷️ All ({accommodations.length})
+                    All ({accommodations.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => setAccommodationFilter('PRIVATE_ROOM')}
                     style={{
-                      padding: '0.3rem 0.65rem',
-                      fontSize: '0.78rem',
+                      padding: '0.35rem 0.75rem',
+                      fontSize: '0.75rem',
+                      letterSpacing: '0.05em',
+                      textTransform: 'uppercase',
                       fontWeight: 600,
-                      borderRadius: '20px',
-                      border: `1.5px solid ${accommodationFilter === 'PRIVATE_ROOM' ? 'var(--color-primary)' : '#CBD5E0'}`,
+                      borderRadius: 'var(--radius-sm)',
+                      border: `1px solid ${accommodationFilter === 'PRIVATE_ROOM' ? 'var(--color-primary)' : 'var(--border-color)'}`,
                       backgroundColor: accommodationFilter === 'PRIVATE_ROOM' ? 'var(--color-primary)' : '#FFFFFF',
-                      color: accommodationFilter === 'PRIVATE_ROOM' ? '#FFFFFF' : '#4A5568',
-                      cursor: 'pointer'
+                      color: accommodationFilter === 'PRIVATE_ROOM' ? '#FFFFFF' : 'var(--text-muted)',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease'
                     }}
                   >
-                    🛏️ Private Rooms (₹1,000)
+                    Private Rooms (₹1,000)
                   </button>
                   <button
                     type="button"
                     onClick={() => setAccommodationFilter('HALL')}
                     style={{
-                      padding: '0.3rem 0.65rem',
-                      fontSize: '0.78rem',
+                      padding: '0.35rem 0.75rem',
+                      fontSize: '0.75rem',
+                      letterSpacing: '0.05em',
+                      textTransform: 'uppercase',
                       fontWeight: 600,
-                      borderRadius: '20px',
-                      border: `1.5px solid ${accommodationFilter === 'HALL' ? 'var(--color-primary)' : '#CBD5E0'}`,
+                      borderRadius: 'var(--radius-sm)',
+                      border: `1px solid ${accommodationFilter === 'HALL' ? 'var(--color-primary)' : 'var(--border-color)'}`,
                       backgroundColor: accommodationFilter === 'HALL' ? 'var(--color-primary)' : '#FFFFFF',
-                      color: accommodationFilter === 'HALL' ? '#FFFFFF' : '#4A5568',
-                      cursor: 'pointer'
+                      color: accommodationFilter === 'HALL' ? '#FFFFFF' : 'var(--text-muted)',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease'
                     }}
                   >
-                    🛌 Shared Hall Beds (₹300)
+                    Shared Hall Beds (₹300)
                   </button>
                 </div>
               </div>
 
               {/* Direct Dropdown Option Field */}
-              <div style={{ marginBottom: '1rem', backgroundColor: '#F8FAFC', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
-                <label htmlFor="acc-type-select" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#475569', marginBottom: '0.35rem' }}>
-                  🔄 Quick Choose / Change Room:
+              <div style={{ marginBottom: '1.25rem', backgroundColor: 'var(--bg-sandstone-light)', padding: '0.85rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <label htmlFor="acc-type-select" style={{ display: 'block', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600, color: 'var(--color-primary)', marginBottom: '0.4rem' }}>
+                  Quick Accommodation Selector
                 </label>
                 <select
                   id="acc-type-select"
@@ -676,10 +673,10 @@ const Booking: React.FC = () => {
                   style={{
                     width: '100%',
                     padding: '0.65rem 0.85rem',
-                    fontSize: '0.92rem',
-                    fontWeight: 600,
-                    borderRadius: '8px',
-                    border: '1.5px solid #CBD5E1',
+                    fontSize: '0.9rem',
+                    fontFamily: 'inherit',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
                     backgroundColor: '#FFFFFF',
                     color: 'var(--text-main)',
                     cursor: 'pointer'
@@ -687,14 +684,14 @@ const Booking: React.FC = () => {
                 >
                   {accommodations.map(acc => (
                     <option key={acc._id} value={acc._id}>
-                      {acc.type === 'PRIVATE_ROOM' ? '🛏️ Private Room' : '🛌 Shared Hall'} — {acc.name} (₹{acc.pricePerDay} / 12h)
+                      {acc.type === 'PRIVATE_ROOM' ? 'Private Room' : 'Shared Hall'} — {acc.name} (₹{acc.pricePerDay} / 12h)
                     </option>
                   ))}
                 </select>
               </div>
 
               {/* Interactive Accommodation Selection Cards */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.85rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
                 {displayedAccommodations.map(acc => {
                   const isSelected = selectedAccId === acc._id;
                   const isPrivateRoom = acc.type === 'PRIVATE_ROOM';
@@ -702,24 +699,24 @@ const Booking: React.FC = () => {
                   // Live availability status badge for this card
                   let availabilityStatus: { text: string; color: string; bg: string } = {
                     text: 'Checking status...',
-                    color: '#6B7280',
-                    bg: '#F3F4F6'
+                    color: 'var(--text-muted)',
+                    bg: 'var(--bg-sandstone-light)'
                   };
 
                   if (liveAvailability) {
                     if (isPrivateRoom) {
                       const isAvail = liveAvailability.privateRooms.availableIds.includes(acc._id);
                       if (isAvail) {
-                        availabilityStatus = { text: '🟢 Available for slot', color: '#047857', bg: '#D1FAE5' };
+                        availabilityStatus = { text: 'Available for Selected Slot', color: '#15803D', bg: '#F0FDF4' };
                       } else {
-                        availabilityStatus = { text: '⚠️ Occupied for slot', color: '#B45309', bg: '#FEF3C7' };
+                        availabilityStatus = { text: 'Reserved for Selected Slot', color: '#B45309', bg: '#FFFBEB' };
                       }
                     } else {
                       const availCount = liveAvailability.hall.available;
                       if (availCount > 0) {
-                        availabilityStatus = { text: `🟢 ${availCount} of 5 Beds Free`, color: '#047857', bg: '#D1FAE5' };
+                        availabilityStatus = { text: `${availCount} of 5 Beds Available`, color: '#15803D', bg: '#F0FDF4' };
                       } else {
-                        availabilityStatus = { text: '⚠️ Hall Full for slot', color: '#B45309', bg: '#FEF3C7' };
+                        availabilityStatus = { text: 'Hall Fully Booked', color: '#B45309', bg: '#FFFBEB' };
                       }
                     }
                   }
@@ -729,72 +726,73 @@ const Booking: React.FC = () => {
                       key={acc._id}
                       onClick={() => handleSelectAccommodation(acc._id)}
                       style={{
-                        padding: '1.15rem',
-                        borderRadius: '12px',
-                        border: `2px solid ${isSelected ? 'var(--color-primary)' : '#E2E8F0'}`,
-                        backgroundColor: isSelected ? 'rgba(112, 26, 30, 0.04)' : '#FFFFFF',
+                        padding: '1.25rem',
+                        borderRadius: 'var(--radius-sm)',
+                        border: isSelected ? '1px solid var(--color-primary)' : '1px solid var(--border-color)',
+                        backgroundColor: isSelected ? 'var(--bg-sandstone-light)' : '#FFFFFF',
                         cursor: 'pointer',
-                        transition: 'all 0.2s ease',
-                        boxShadow: isSelected ? '0 4px 14px rgba(112, 26, 30, 0.12)' : '0 2px 6px rgba(0,0,0,0.03)',
+                        transition: 'all 0.25s ease',
                         position: 'relative'
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
                         <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                            <span style={{ fontSize: '1.2rem' }}>{isPrivateRoom ? '🛏️' : '🛌'}</span>
-                            <span style={{ fontWeight: 800, color: isSelected ? 'var(--color-primary)' : 'var(--text-main)', fontSize: '1.05rem' }}>
-                              {acc.name}
-                            </span>
-                          </div>
-                          <span style={{
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            color: isPrivateRoom ? '#701A1E' : '#0369A1',
-                            backgroundColor: isPrivateRoom ? '#FEE2E2' : '#E0F2FE',
-                            padding: '0.15rem 0.5rem',
-                            borderRadius: '4px',
-                            display: 'inline-block',
-                            marginTop: '0.25rem'
+                          <h3 style={{ 
+                            fontFamily: 'Cormorant Garamond, serif', 
+                            fontSize: '1.2rem', 
+                            fontWeight: 600, 
+                            color: 'var(--color-primary)', 
+                            margin: 0 
                           }}>
-                            {isPrivateRoom ? 'Private AC Room' : '5 Single Beds'}
+                            {acc.name}
+                          </h3>
+                          <span style={{
+                            fontSize: '0.72rem',
+                            letterSpacing: '0.08em',
+                            textTransform: 'uppercase',
+                            fontWeight: 600,
+                            color: 'var(--color-secondary)',
+                            display: 'inline-block',
+                            marginTop: '0.2rem'
+                          }}>
+                            {isPrivateRoom ? 'Private AC Suite' : 'Community Hall'}
                           </span>
                         </div>
 
                         <div style={{ textAlign: 'right' }}>
-                          <span style={{ fontWeight: 800, color: 'var(--color-primary)', fontSize: '1.15rem', display: 'block' }}>
+                          <span style={{ fontFamily: 'Cinzel, Georgia, serif', fontWeight: 600, color: 'var(--color-primary)', fontSize: '1.15rem', display: 'block' }}>
                             ₹{acc.pricePerDay}
                           </span>
-                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                            per 12-hour block
+                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                            per 12-hour slot
                           </span>
                         </div>
                       </div>
 
-                      <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '0.4rem 0 0.65rem 0', lineHeight: 1.4 }}>
+                      <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', margin: '0.5rem 0 0.85rem', lineHeight: 1.5 }}>
                         {acc.description}
                       </p>
 
                       {/* Feature Tags */}
-                      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-                        <span style={{ fontSize: '0.72rem', backgroundColor: '#F1F5F9', color: '#475569', padding: '0.15rem 0.45rem', borderRadius: '4px', fontWeight: 600 }}>
-                          {isPrivateRoom ? '🚿 Attached Bath' : '🚿 Shared Bath'}
+                      <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginBottom: '0.85rem' }}>
+                        <span style={{ fontSize: '0.72rem', backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)', color: 'var(--text-main)', padding: '0.2rem 0.5rem', borderRadius: 'var(--radius-sm)' }}>
+                          {isPrivateRoom ? 'Attached Western Bath' : 'Shared Bath & Toilets'}
                         </span>
-                        <span style={{ fontSize: '0.72rem', backgroundColor: '#F1F5F9', color: '#475569', padding: '0.15rem 0.45rem', borderRadius: '4px', fontWeight: 600 }}>
-                          {isPrivateRoom ? '👥 Max 2 Adults + 2 Kids' : '👥 Up to 5 Devotees'}
+                        <span style={{ fontSize: '0.72rem', backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)', color: 'var(--text-main)', padding: '0.2rem 0.5rem', borderRadius: 'var(--radius-sm)' }}>
+                          {isPrivateRoom ? 'Max 2 Adults + 2 Kids' : 'Up to 5 Individual Devotees'}
                         </span>
-                        <span style={{ fontSize: '0.72rem', backgroundColor: '#F1F5F9', color: '#475569', padding: '0.15rem 0.45rem', borderRadius: '4px', fontWeight: 600 }}>
-                          {isPrivateRoom ? '❄️ AC Deluxe' : '💨 Ceiling Fans'}
+                        <span style={{ fontSize: '0.72rem', backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)', color: 'var(--text-main)', padding: '0.2rem 0.5rem', borderRadius: 'var(--radius-sm)' }}>
+                          {isPrivateRoom ? 'Air Conditioned' : 'Ceiling Fans & Natural Air'}
                         </span>
                       </div>
 
-                      {/* Footer with Radio indicator and Live Availability */}
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #F1F5F9', paddingTop: '0.6rem', marginTop: '0.2rem' }}>
+                      {/* Footer with Select indicator and Live Availability */}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-color)', paddingTop: '0.65rem' }}>
                         <span style={{
-                          fontSize: '0.75rem',
-                          fontWeight: 700,
+                          fontSize: '0.72rem',
+                          fontWeight: 600,
                           padding: '0.2rem 0.5rem',
-                          borderRadius: '6px',
+                          borderRadius: 'var(--radius-sm)',
                           color: availabilityStatus.color,
                           backgroundColor: availabilityStatus.bg
                         }}>
@@ -802,14 +800,13 @@ const Booking: React.FC = () => {
                         </span>
 
                         <span style={{
-                          fontSize: '0.82rem',
-                          fontWeight: 700,
-                          color: isSelected ? 'var(--color-primary)' : 'var(--text-muted)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.3rem'
+                          fontSize: '0.78rem',
+                          letterSpacing: '0.05em',
+                          textTransform: 'uppercase',
+                          fontWeight: 600,
+                          color: isSelected ? 'var(--color-primary)' : 'var(--text-muted)'
                         }}>
-                          {isSelected ? '🔘 Selected' : '⚪ Choose'}
+                          {isSelected ? '✓ Selected' : 'Select'}
                         </span>
                       </div>
                     </div>
@@ -819,9 +816,9 @@ const Booking: React.FC = () => {
             </div>
 
             {/* 2. Date, Time & Live Availability Component */}
-            <div style={{ marginBottom: '2rem', borderTop: '1px solid #E2E8F0', paddingTop: '1.5rem' }}>
-              <label style={{ display: 'block', fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-primary)', marginBottom: '0.85rem' }}>
-                2. Select Stay Date & Time (Asia/Kolkata)
+            <div style={{ marginBottom: '2.25rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.75rem' }}>
+              <label style={{ display: 'block', fontSize: '1.05rem', fontFamily: 'Cormorant Garamond, serif', fontWeight: 600, color: 'var(--color-primary)', marginBottom: '1rem' }}>
+                2. Select Stay Date &amp; Time (Asia/Kolkata)
               </label>
 
               <DateTimeAvailabilitySelector
@@ -838,9 +835,9 @@ const Booking: React.FC = () => {
 
             {/* Hall Bed Selection (if Hall is active) */}
             {activeAccommodation?.type === 'HALL' && (
-              <div style={{ marginBottom: '2rem', padding: '1.25rem', backgroundColor: '#F8F9FA', borderRadius: '10px', border: '1px solid #E2E8F0' }}>
-                <label style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '0.5rem' }}>
-                  🛌 Select Hall Bed(s) to Reserve ({selectedBedIds.length} selected)
+              <div style={{ marginBottom: '2.25rem', padding: '1.25rem', backgroundColor: 'var(--bg-sandstone-light)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <label style={{ display: 'block', fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600, color: 'var(--color-primary)', marginBottom: '0.5rem' }}>
+                  Select Hall Bed(s) to Reserve ({selectedBedIds.length} of 5 selected)
                 </label>
                 <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
                   {hallBeds.map((bed, idx) => {
@@ -853,13 +850,14 @@ const Booking: React.FC = () => {
                         onClick={() => toggleBedSelection(bed.id)}
                         style={{
                           padding: '0.5rem 1rem',
-                          borderRadius: '8px',
-                          border: `1.5px solid ${!bed.available ? '#CBD5E0' : isSelected ? 'var(--color-primary)' : '#A0AEC0'}`,
-                          backgroundColor: !bed.available ? '#EDF2F7' : isSelected ? 'var(--color-primary)' : '#FFFFFF',
-                          color: !bed.available ? '#A0AEC0' : isSelected ? '#FFFFFF' : 'var(--text-main)',
-                          fontWeight: 600,
+                          borderRadius: 'var(--radius-sm)',
+                          border: `1px solid ${!bed.available ? 'var(--border-color)' : isSelected ? 'var(--color-primary)' : 'var(--border-color)'}`,
+                          backgroundColor: !bed.available ? '#E2E8F0' : isSelected ? 'var(--color-primary)' : '#FFFFFF',
+                          color: !bed.available ? 'var(--text-muted)' : isSelected ? '#FFFFFF' : 'var(--text-main)',
+                          fontWeight: 500,
                           fontSize: '0.85rem',
-                          cursor: !bed.available ? 'not-allowed' : 'pointer'
+                          cursor: !bed.available ? 'not-allowed' : 'pointer',
+                          transition: 'all 0.2s ease'
                         }}
                       >
                         Bed #{bed.bedNumber} {!bed.available ? '(Booked)' : isSelected ? '✓' : ''}
@@ -871,12 +869,12 @@ const Booking: React.FC = () => {
             )}
 
             {/* 3. Guest Information */}
-            <div style={{ borderTop: '1px solid #E2E8F0', paddingTop: '1.5rem', marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-primary)', marginBottom: '0.85rem' }}>
+            <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1.75rem', marginBottom: '2rem' }}>
+              <label style={{ display: 'block', fontSize: '1.05rem', fontFamily: 'Cormorant Garamond, serif', fontWeight: 600, color: 'var(--color-primary)', marginBottom: '1rem' }}>
                 3. Devotee Details
               </label>
 
-              {/* Anti-Bot Honeypot: Invisible to human devotees; traps automated scraping/spam bots */}
+              {/* Anti-Bot Honeypot */}
               <div style={{ display: 'none', position: 'absolute', left: '-9999px', opacity: 0 }} aria-hidden="true">
                 <label htmlFor="website_hp">Leave this field blank</label>
                 <input
@@ -890,44 +888,44 @@ const Booking: React.FC = () => {
                 />
               </div>
 
-              <div style={{ marginBottom: '1rem' }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.3rem' }}>
-                  Full Name <span style={{ color: '#E53E3E' }}>*</span>
+              <div style={{ marginBottom: '1.25rem' }}>
+                <label style={{ display: 'block', fontSize: '0.82rem', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>
+                  Full Name <span style={{ color: 'var(--color-secondary)' }}>*</span>
                 </label>
                 <input
                   type="text"
                   className="input-field"
                   required
-                  placeholder="Enter full name of primary guest"
+                  placeholder="Primary guest / devotee name"
                   value={customerName}
                   onChange={e => setCustomerName(e.target.value)}
                 />
               </div>
 
-              <div style={{ marginBottom: '1rem' }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.3rem' }}>
-                  Mobile Number (Mandatory for owner confirmation & SMS) <span style={{ color: '#E53E3E' }}>*</span>
+              <div style={{ marginBottom: '1.25rem' }}>
+                <label style={{ display: 'block', fontSize: '0.82rem', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>
+                  Mobile Number (For booking confirmation &amp; check-in) <span style={{ color: 'var(--color-secondary)' }}>*</span>
                 </label>
                 <input
                   type="tel"
                   className="input-field"
                   pattern="[0-9]{10}"
                   required
-                  placeholder="10-digit mobile number"
+                  placeholder="10-digit Indian mobile number"
                   value={phone}
                   onChange={e => setPhone(e.target.value)}
                 />
               </div>
 
-              <div style={{ marginBottom: '1rem' }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.3rem' }}>
-                  Address / Native Place <span style={{ color: '#E53E3E' }}>*</span>
+              <div style={{ marginBottom: '1.25rem' }}>
+                <label style={{ display: 'block', fontSize: '0.82rem', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>
+                  Address / Native City <span style={{ color: 'var(--color-secondary)' }}>*</span>
                 </label>
                 <input
                   type="text"
                   className="input-field"
                   required
-                  placeholder="City, State (e.g. Hyderabad, Telangana)"
+                  placeholder="City, State (e.g., Hyderabad, Telangana)"
                   value={address}
                   onChange={e => setAddress(e.target.value)}
                 />
@@ -935,7 +933,7 @@ const Booking: React.FC = () => {
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.3rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.82rem', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>
                     Adults {activeAccommodation?.type === 'PRIVATE_ROOM' ? '(Max 2 per room)' : ''}
                   </label>
                   <input
@@ -949,7 +947,7 @@ const Booking: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.3rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.82rem', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>
                     Children (Under 15) {activeAccommodation?.type === 'PRIVATE_ROOM' ? '(Max 2)' : ''}
                   </label>
                   <input
@@ -971,13 +969,15 @@ const Booking: React.FC = () => {
               className="btn btn-primary"
               style={{
                 width: '100%',
-                padding: '0.9rem',
-                fontSize: '1rem',
-                backgroundColor: isSelectionUnavailable || !checkInDate || !checkInTime ? '#A0AEC0' : 'var(--color-primary)',
+                padding: '0.95rem',
+                fontSize: '0.92rem',
+                letterSpacing: '0.08em',
+                textTransform: 'uppercase',
+                opacity: isSelectionUnavailable || !checkInDate || !checkInTime ? 0.6 : 1,
                 cursor: isSelectionUnavailable || !checkInDate || !checkInTime ? 'not-allowed' : 'pointer'
               }}
             >
-              {isSelectionUnavailable ? '⚠️ Slot Unavailable - Choose Another Time' : 'Continue to Review & Pricing →'}
+              {isSelectionUnavailable ? 'Slot Unavailable &bull; Choose Another Time' : 'Review Stay &amp; Terms &rarr;'}
             </button>
           </form>
         )}
@@ -987,47 +987,43 @@ const Booking: React.FC = () => {
         {/* ==================================================== */}
         {step === 2 && (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <h2 style={{ fontSize: '1.4rem', color: 'var(--color-primary)', margin: 0 }}>
-                Booking Summary & Terms
-              </h2>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <div>
+                <span className="editorial-eyebrow" style={{ display: 'block', marginBottom: '0.25rem' }}>Verification</span>
+                <h2 style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '1.6rem', color: 'var(--color-primary)', margin: 0 }}>
+                  Booking Summary &amp; Policies
+                </h2>
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   setErrorMessage(null);
                   setStep(1);
                 }}
+                className="btn btn-secondary"
                 style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  padding: '0.4rem 0.85rem',
-                  fontSize: '0.85rem',
-                  fontWeight: 600,
-                  color: 'var(--color-primary)',
-                  backgroundColor: 'rgba(112, 26, 30, 0.08)',
-                  border: '1.5px solid rgba(112, 26, 30, 0.25)',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease'
+                  padding: '0.45rem 0.9rem',
+                  fontSize: '0.78rem',
+                  letterSpacing: '0.05em',
+                  textTransform: 'uppercase'
                 }}
               >
-                ✏️ Edit Stay & Details
+                &larr; Edit Details
               </button>
             </div>
 
             {/* Summary Details */}
-            <div style={{ backgroundColor: '#F8F9FA', padding: '1.25rem', borderRadius: '10px', border: '1px solid #E2E8F0', marginBottom: '1.5rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', fontSize: '0.9rem' }}>
-                <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', backgroundColor: '#FFFFFF', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+            <div style={{ backgroundColor: 'var(--bg-sandstone-light)', padding: '1.5rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', fontSize: '0.88rem' }}>
+                <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', backgroundColor: '#FFFFFF', padding: '0.85rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
                   <div>
-                    <strong style={{ color: 'var(--color-primary)' }}>Accommodation Selected:</strong>{' '}
-                    <span style={{ fontWeight: 700 }}>
-                      {activeAccommodation?.type === 'PRIVATE_ROOM' ? '🛏️' : '🛌'} {activeAccommodation?.name} ({activeAccommodation?.type === 'PRIVATE_ROOM' ? 'Private AC Room' : 'Shared Hall Bed Booking'})
+                    <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--color-secondary)', display: 'block', fontWeight: 600 }}>Selected Accommodation</span>
+                    <span style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '1.15rem', fontWeight: 600, color: 'var(--color-primary)' }}>
+                      {activeAccommodation?.name} ({activeAccommodation?.type === 'PRIVATE_ROOM' ? 'Private AC Room' : 'Shared Hall Bed Booking'})
                     </span>
                     {activeAccommodation?.type === 'HALL' && selectedBedIds.length > 0 && (
-                      <span style={{ marginLeft: '0.5rem', color: '#0284C7', fontWeight: 700 }}>
-                        [{selectedBedIds.length} Bed{selectedBedIds.length > 1 ? 's' : ''} Reserved]
+                      <span style={{ marginLeft: '0.5rem', color: 'var(--color-secondary)', fontWeight: 600 }}>
+                        [{selectedBedIds.length} Bed{selectedBedIds.length > 1 ? 's' : ''}]
                       </span>
                     )}
                   </div>
@@ -1043,66 +1039,71 @@ const Booking: React.FC = () => {
                     }}
                     style={{
                       background: 'none',
-                      border: '1.5px solid var(--color-primary)',
+                      border: '1px solid var(--border-color)',
                       color: 'var(--color-primary)',
-                      fontWeight: 700,
-                      fontSize: '0.82rem',
-                      padding: '0.3rem 0.65rem',
-                      borderRadius: '6px',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.3rem'
+                      fontWeight: 600,
+                      fontSize: '0.75rem',
+                      letterSpacing: '0.05em',
+                      textTransform: 'uppercase',
+                      padding: '0.4rem 0.75rem',
+                      borderRadius: 'var(--radius-sm)',
+                      cursor: 'pointer'
                     }}
                   >
-                    ✏️ Change Accommodation
+                    Change Unit
                   </button>
                 </div>
                 <div>
-                  <strong>Duration:</strong> {durationHours} Hours ({numberOfSlots} billing slot{numberOfSlots > 1 ? 's' : ''})
+                  <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', textTransform: 'uppercase' }}>Duration</span>
+                  <strong>{durationHours} Hours</strong> ({numberOfSlots} slot{numberOfSlots > 1 ? 's' : ''})
                 </div>
                 <div>
-                  <strong>Check-in:</strong> {formatKolkataDate(checkInIso)}, {formatKolkataTime(checkInIso)}
+                  <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', textTransform: 'uppercase' }}>Check-in</span>
+                  <strong>{formatKolkataDate(checkInIso)}, {formatKolkataTime(checkInIso)}</strong>
                 </div>
                 <div>
-                  <strong>Check-out:</strong> {formatKolkataDate(checkOutIso)}, {formatKolkataTime(checkOutIso)}
+                  <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', textTransform: 'uppercase' }}>Check-out</span>
+                  <strong>{formatKolkataDate(checkOutIso)}, {formatKolkataTime(checkOutIso)}</strong>
                 </div>
                 <div>
-                  <strong>Devotee:</strong> {customerName} ({phone})
+                  <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', textTransform: 'uppercase' }}>Devotee</span>
+                  <strong>{customerName}</strong> ({phone})
                 </div>
                 <div>
-                  <strong>Guests:</strong> {adults} Adult{adults > 1 ? 's' : ''} {children > 0 ? `, ${children} Children` : ''}
+                  <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', textTransform: 'uppercase' }}>Guests</span>
+                  <strong>{adults} Adult{adults > 1 ? 's' : ''} {children > 0 ? `, ${children} Children` : ''}</strong>
                 </div>
               </div>
             </div>
 
             {/* Price Breakdown */}
-            <div style={{ backgroundColor: '#FFFFFF', border: '1.5px solid var(--color-secondary)', padding: '1.25rem', borderRadius: '10px', marginBottom: '1.5rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.92rem' }}>
-                <span>Base Charge ({numberOfSlots} × 12h slot{activeAccommodation?.type === 'HALL' ? ` × ${selectedBedIds.length} bed(s)` : ''}):</span>
-                <span>₹{pricing.baseAmount.toFixed(2)}</span>
+            <div style={{ backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)', padding: '1.5rem', borderRadius: 'var(--radius-sm)', marginBottom: '1.5rem' }}>
+              <span className="editorial-eyebrow" style={{ display: 'block', marginBottom: '0.75rem' }}>Tariff Schedule</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.9rem' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Room Rent ({numberOfSlots} &times; 12h slot{activeAccommodation?.type === 'HALL' ? ` &times; ${selectedBedIds.length} bed(s)` : ''}):</span>
+                <span style={{ fontWeight: 500 }}>₹{pricing.baseAmount.toFixed(2)}</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.92rem' }}>
-                <span>GST (12%):</span>
-                <span>₹{pricing.gstAmount.toFixed(2)}</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.9rem' }}>
+                <span style={{ color: 'var(--text-muted)' }}>GST (12% standard):</span>
+                <span style={{ fontWeight: 500 }}>₹{pricing.gstAmount.toFixed(2)}</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold', fontSize: '1.15rem', borderTop: '1px solid #E2E8F0', paddingTop: '0.75rem', marginTop: '0.5rem' }}>
-                <span>Total Amount:</span>
-                <span style={{ color: 'var(--color-primary)' }}>₹{pricing.totalAmount.toFixed(2)}</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border-color)', paddingTop: '0.85rem', marginTop: '0.5rem' }}>
+                <span style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '1.25rem', color: 'var(--color-primary)' }}>Total Tariff</span>
+                <span style={{ fontFamily: 'Cinzel, Georgia, serif', fontSize: '1.35rem', fontWeight: 600, color: 'var(--color-primary)' }}>₹{pricing.totalAmount.toFixed(2)}</span>
               </div>
             </div>
 
-            {/* Policy Alert */}
-            <div style={{ marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#FFF5F5', borderLeft: '4px solid var(--color-primary)', borderRadius: '6px', fontSize: '0.88rem', color: '#742A2A', lineHeight: 1.5 }}>
-              <strong>Temple Accommodation Policy:</strong> Stays are strictly for devotees and families visiting Sri Venkateswara Swamy Temple. Once confirmed by the accommodation owner, bookings cannot be cancelled or transferred.
+            {/* Policy Notice */}
+            <div style={{ marginBottom: '1.5rem', padding: '1.25rem', backgroundColor: 'var(--bg-sandstone-light)', borderLeft: '3px solid var(--color-secondary)', borderRadius: 'var(--radius-sm)', fontSize: '0.86rem', color: 'var(--text-main)', lineHeight: 1.6 }}>
+              <strong style={{ color: 'var(--color-primary)' }}>Sanctuary Guidelines &amp; No-Cancellation Policy:</strong> Accommodation is exclusively intended for devotees visiting Sri Venkateswara Swamy Temple. Due to limited inventory (2 suites and 5 hall beds), reservations are strictly non-cancellable and non-transferable once confirmed.
             </div>
 
-            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem', marginBottom: '1.5rem', cursor: 'pointer', fontSize: '0.9rem' }}>
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', marginBottom: '2rem', cursor: 'pointer', fontSize: '0.88rem', lineHeight: 1.5 }}>
               <input
                 type="checkbox"
                 checked={acceptedPolicy}
                 onChange={e => setAcceptedPolicy(e.target.checked)}
-                style={{ width: '1.2rem', height: '1.2rem', marginTop: '0.15rem' }}
+                style={{ marginTop: '0.2rem', accentColor: 'var(--color-primary)' }}
               />
               <span>I confirm that all guest details are accurate and agree to the booking guidelines and strict no-cancellation policy.</span>
             </label>
@@ -1115,18 +1116,18 @@ const Booking: React.FC = () => {
                   setStep(1);
                 }}
                 className="btn btn-secondary"
-                style={{ flex: '1 1 180px', padding: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
+                style={{ flex: '1 1 180px', padding: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', textTransform: 'uppercase', letterSpacing: '0.05em', fontSize: '0.82rem' }}
               >
-                ← Edit Stay & Details
+                &larr; Edit Stay
               </button>
               <button
                 type="button"
                 onClick={handleCreateBooking}
                 disabled={!acceptedPolicy || submitting}
                 className="btn btn-primary"
-                style={{ flex: '2 1 240px', padding: '0.85rem', backgroundColor: !acceptedPolicy || submitting ? '#A0AEC0' : 'var(--color-primary)' }}
+                style={{ flex: '2 1 240px', padding: '0.9rem', opacity: !acceptedPolicy || submitting ? 0.6 : 1, textTransform: 'uppercase', letterSpacing: '0.08em', fontSize: '0.85rem' }}
               >
-                {submitting ? 'Reserving Slot...' : 'Proceed to PhonePe Payment →'}
+                {submitting ? 'Reserving...' : 'Proceed to PhonePe Payment &rarr;'}
               </button>
             </div>
           </div>
@@ -1138,8 +1139,8 @@ const Booking: React.FC = () => {
         {step === 3 && (
           bookingResponse ? (
             <div>
-              {/* Top Back & Edit Navigation for Step 3 */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', paddingBottom: '0.75rem', borderBottom: '1px solid #E2E8F0', flexWrap: 'wrap', gap: '0.5rem' }}>
+              {/* Top Back & Edit Navigation */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', paddingBottom: '0.85rem', borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap', gap: '0.5rem' }}>
                 <button
                   type="button"
                   onClick={() => {
@@ -1150,18 +1151,17 @@ const Booking: React.FC = () => {
                     background: 'none',
                     border: 'none',
                     color: 'var(--color-primary)',
-                    fontWeight: 600,
-                    fontSize: '0.9rem',
+                    fontWeight: 500,
+                    fontSize: '0.82rem',
+                    letterSpacing: '0.04em',
+                    textTransform: 'uppercase',
                     cursor: 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '0.35rem',
-                    padding: '0.35rem 0.65rem',
-                    borderRadius: '6px',
-                    backgroundColor: 'rgba(112, 26, 30, 0.06)'
+                    gap: '0.35rem'
                   }}
                 >
-                  ← Back to Review
+                  &larr; Back to Review
                 </button>
                 <button
                   type="button"
@@ -1173,31 +1173,30 @@ const Booking: React.FC = () => {
                     background: 'none',
                     border: 'none',
                     color: 'var(--text-muted)',
-                    fontWeight: 600,
-                    fontSize: '0.85rem',
+                    fontWeight: 500,
+                    fontSize: '0.82rem',
+                    letterSpacing: '0.04em',
+                    textTransform: 'uppercase',
                     cursor: 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '0.35rem',
-                    padding: '0.35rem 0.65rem',
-                    borderRadius: '6px',
-                    backgroundColor: '#F1F5F9'
+                    gap: '0.35rem'
                   }}
                 >
-                  ✏️ Edit Details (Step 1)
+                  Edit Details (Step 01)
                 </button>
               </div>
 
-              <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
-                <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>🛕</div>
-                <h2 style={{ fontSize: '1.5rem', color: 'var(--color-primary)', marginBottom: '0.35rem' }}>
+              <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
+                <span className="editorial-eyebrow" style={{ display: 'block', marginBottom: '0.4rem' }}>Official Gateway</span>
+                <h2 style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '1.8rem', color: 'var(--color-primary)', margin: '0.2rem 0' }}>
                   Complete Payment via PhonePe
                 </h2>
-                <div style={{ fontSize: '0.95rem', color: 'var(--text-muted)' }}>
-                  Booking ID: <strong>{bookingResponse.bookingId}</strong>
+                <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+                  Booking Identifier: <strong style={{ color: 'var(--text-main)', letterSpacing: '0.05em' }}>{bookingResponse.bookingId}</strong>
                 </div>
-                <div style={{ marginTop: '0.5rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', backgroundColor: 'rgba(112, 26, 30, 0.08)', padding: '0.35rem 0.75rem', borderRadius: '20px', fontSize: '0.88rem', fontWeight: 700, color: 'var(--color-primary)' }}>
-                  {activeAccommodation?.type === 'PRIVATE_ROOM' ? '🛏️' : '🛌'} {activeAccommodation?.name} {activeAccommodation?.type === 'HALL' && selectedBedIds.length > 0 ? `(${selectedBedIds.length} Bed${selectedBedIds.length > 1 ? 's' : ''})` : '(Private AC Room)'}
+                <div style={{ marginTop: '0.75rem', display: 'inline-block', backgroundColor: 'var(--bg-sandstone-light)', border: '1px solid var(--border-color)', padding: '0.35rem 0.85rem', borderRadius: 'var(--radius-sm)', fontSize: '0.82rem', color: 'var(--color-primary)' }}>
+                  {activeAccommodation?.name} &bull; {activeAccommodation?.type === 'HALL' && selectedBedIds.length > 0 ? `${selectedBedIds.length} Bed(s)` : 'Private Suite'}
                 </div>
               </div>
 
@@ -1209,51 +1208,51 @@ const Booking: React.FC = () => {
                 const payableTotal = bookingResponse?.totalAmount ?? (payableBase + payableGst);
 
                 return (
-                  <div style={{ backgroundColor: '#F8F9FA', padding: '1.5rem', borderRadius: '12px', marginBottom: '1.75rem', border: '1.5px solid #E2E8F0' }}>
-                    <div style={{ textAlign: 'center', marginBottom: '1.25rem', paddingBottom: '1rem', borderBottom: '1px dashed #CBD5E0' }}>
-                      <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>
-                        Total Payable Amount (Room Rent + GST)
-                      </div>
-                      <div style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--color-primary)', marginTop: '0.25rem' }}>
+                  <div style={{ backgroundColor: 'var(--bg-sandstone-light)', padding: '1.75rem', borderRadius: 'var(--radius-sm)', marginBottom: '2rem', border: '1px solid var(--border-color)' }}>
+                    <div style={{ textAlign: 'center', marginBottom: '1.5rem', paddingBottom: '1.25rem', borderBottom: '1px solid var(--border-color)' }}>
+                      <span className="editorial-eyebrow" style={{ display: 'block', marginBottom: '0.25rem' }}>
+                        Total Amount Payable
+                      </span>
+                      <div style={{ fontFamily: 'Cinzel, Georgia, serif', fontSize: '2.5rem', fontWeight: 600, color: 'var(--color-primary)', margin: '0.25rem 0' }}>
                         ₹{payableTotal.toFixed(2)}
                       </div>
-                      <div style={{ fontSize: '0.82rem', color: '#4A5568', marginTop: '0.25rem', fontWeight: 500 }}>
-                        (Includes Room Rent and {payableGstRate}% GST)
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                        Inclusive of Room Rent and {payableGstRate}% standard GST
                       </div>
                     </div>
 
-                    {/* Clear Breakdown: Room Rent + GST = Total */}
-                    <div style={{ backgroundColor: '#FFFFFF', borderRadius: '8px', padding: '1rem', border: '1px solid #E2E8F0' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.55rem', fontSize: '0.92rem' }}>
+                    {/* Breakdown */}
+                    <div style={{ backgroundColor: '#FFFFFF', borderRadius: 'var(--radius-sm)', padding: '1.25rem', border: '1px solid var(--border-color)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.88rem' }}>
                         <span style={{ color: 'var(--text-main)' }}>
-                          🏨 Room Rent ({numberOfSlots} × 12h slot{activeAccommodation?.type === 'HALL' ? ` × ${selectedBedIds.length} bed(s)` : ''}):
+                          Room Rent ({numberOfSlots} &times; 12h slot{activeAccommodation?.type === 'HALL' ? ` &times; ${selectedBedIds.length} bed(s)` : ''}):
                         </span>
-                        <span style={{ fontWeight: 600 }}>₹{payableBase.toFixed(2)}</span>
+                        <span style={{ fontWeight: 500 }}>₹{payableBase.toFixed(2)}</span>
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.55rem', fontSize: '0.92rem', color: '#2B6CB0' }}>
-                        <span style={{ fontWeight: 600 }}>
-                          ➕ GST ({payableGstRate}%):
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.88rem' }}>
+                        <span style={{ color: 'var(--text-main)' }}>
+                          GST ({payableGstRate}%):
                         </span>
-                        <span style={{ fontWeight: 700 }}>₹{payableGst.toFixed(2)}</span>
+                        <span style={{ fontWeight: 500 }}>₹{payableGst.toFixed(2)}</span>
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1.5px solid #E2E8F0', paddingTop: '0.65rem', marginTop: '0.5rem', fontSize: '1.05rem', fontWeight: 800 }}>
-                        <span style={{ color: 'var(--color-primary)' }}>Total to Pay at Gateway:</span>
-                        <span style={{ color: 'var(--color-primary)' }}>₹{payableTotal.toFixed(2)}</span>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem', marginTop: '0.5rem', fontSize: '1.05rem', fontWeight: 600 }}>
+                        <span style={{ color: 'var(--color-primary)' }}>Total Tariff:</span>
+                        <span style={{ fontFamily: 'Cinzel, Georgia, serif', color: 'var(--color-primary)' }}>₹{payableTotal.toFixed(2)}</span>
                       </div>
                     </div>
                   </div>
                 );
               })()}
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
                 <button
                   type="button"
                   onClick={handlePaymentSubmit}
                   disabled={submitting}
                   className="btn btn-primary"
-                  style={{ width: '100%', padding: '1rem', fontSize: '1.05rem', backgroundColor: '#5F259F', borderColor: '#5F259F' }}
+                  style={{ width: '100%', padding: '1rem', fontSize: '0.95rem', letterSpacing: '0.06em', textTransform: 'uppercase', backgroundColor: '#5F259F', borderColor: '#5F259F' }}
                 >
-                  {submitting ? 'Connecting...' : '💳 Pay via PhonePe Gateway'}
+                  {submitting ? 'Connecting...' : 'Pay with PhonePe Secure Gateway'}
                 </button>
 
                 <button
@@ -1261,17 +1260,14 @@ const Booking: React.FC = () => {
                   onClick={handleMockPayment}
                   disabled={submitting}
                   className="btn btn-secondary"
-                  style={{ width: '100%', padding: '0.85rem', backgroundColor: '#EDF2F7', color: '#4A5568', borderColor: '#CBD5E0', fontSize: '0.9rem' }}
+                  style={{ width: '100%', padding: '0.75rem', fontSize: '0.8rem', letterSpacing: '0.04em', textTransform: 'uppercase' }}
                 >
-                  🧪 Test Mode: Skip Real Payment
+                  Dev / Test Mode: Simulate Instant Confirmation
                 </button>
               </div>
 
               {/* Bottom Edit & Back Options */}
-              <div style={{ borderTop: '1px solid #E2E8F0', paddingTop: '1.5rem', marginTop: '1.75rem' }}>
-                <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: '0.85rem', textAlign: 'center', fontWeight: 500 }}>
-                  Need to change dates, accommodation type, or guest details before paying?
-                </div>
+              <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem', marginTop: '2rem' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.85rem' }}>
                   <button
                     type="button"
@@ -1281,18 +1277,13 @@ const Booking: React.FC = () => {
                     }}
                     className="btn btn-secondary"
                     style={{
-                      padding: '0.8rem 1rem',
-                      fontSize: '0.9rem',
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '0.4rem',
-                      backgroundColor: '#FFFFFF',
-                      borderColor: '#CBD5E0'
+                      padding: '0.75rem 1rem',
+                      fontSize: '0.82rem',
+                      letterSpacing: '0.04em',
+                      textTransform: 'uppercase'
                     }}
                   >
-                    ← Back to Review
+                    &larr; Back to Review
                   </button>
                   <button
                     type="button"
@@ -1302,27 +1293,21 @@ const Booking: React.FC = () => {
                     }}
                     className="btn btn-secondary"
                     style={{
-                      padding: '0.8rem 1rem',
-                      fontSize: '0.9rem',
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '0.4rem',
-                      backgroundColor: '#FFFFFF',
-                      borderColor: '#CBD5E0'
+                      padding: '0.75rem 1rem',
+                      fontSize: '0.82rem',
+                      letterSpacing: '0.04em',
+                      textTransform: 'uppercase'
                     }}
                   >
-                    ✏️ Edit Stay & Details
+                    Edit Stay Details
                   </button>
                 </div>
               </div>
             </div>
           ) : (
-            <div style={{ textAlign: 'center', padding: '2rem 1rem' }}>
-              <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>ℹ️</div>
-              <h3 style={{ color: 'var(--color-primary)', marginBottom: '0.5rem' }}>No Active Booking Session</h3>
-              <p style={{ color: 'var(--text-muted)', marginBottom: '1.5rem', fontSize: '0.95rem' }}>
+            <div style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>
+              <h3 style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '1.5rem', color: 'var(--color-primary)', marginBottom: '0.5rem' }}>No Active Booking Session</h3>
+              <p style={{ color: 'var(--text-muted)', marginBottom: '1.5rem', fontSize: '0.92rem' }}>
                 Please select your dates and devotee details first to proceed to payment.
               </p>
               <button
@@ -1332,9 +1317,9 @@ const Booking: React.FC = () => {
                   setStep(1);
                 }}
                 className="btn btn-primary"
-                style={{ padding: '0.75rem 1.5rem' }}
+                style={{ padding: '0.75rem 1.5rem', textTransform: 'uppercase', letterSpacing: '0.05em', fontSize: '0.82rem' }}
               >
-                Go to Step 1: Stay & Details
+                Go to Step 01: Stay &amp; Details
               </button>
             </div>
           )

@@ -134,12 +134,19 @@ const BookingStatus = () => {
   };
 
   return (
-    <div className="animate-fade-in" style={{ padding: '4rem 2rem', maxWidth: '640px', margin: '0 auto' }}>
-      <h1 style={{ fontSize: '2.5rem', color: 'var(--color-primary)', marginBottom: '2rem', textAlign: 'center' }}>
-        Check Booking Status
-      </h1>
+    <div className="animate-fade-in" style={{ padding: '5rem 1.5rem 6rem 1.5rem', maxWidth: '680px', margin: '0 auto' }}>
+      <div style={{ textAlign: 'center', marginBottom: '3.5rem' }}>
+        <span className="editorial-eyebrow">Reservation Records</span>
+        <h1 style={{ fontSize: 'clamp(2.2rem, 3.5vw, 2.75rem)', color: 'var(--color-primary)', margin: '0.4rem 0 0.85rem 0', fontWeight: 500 }}>
+          Check Reservation Status
+        </h1>
+        <div className="luxury-divider"><span>❖</span></div>
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', margin: '0 auto', lineHeight: 1.6, fontWeight: 300 }}>
+          Enter your Booking ID or registered mobile number to review verification status, room assignment, or arrival schedule.
+        </p>
+      </div>
 
-      <div className="card" style={{ padding: '2rem', borderRadius: '16px', boxShadow: '0 8px 30px rgba(0,0,0,0.06)' }}>
+      <div className="card" style={{ padding: '2.5rem', backgroundColor: '#FFFFFF' }}>
         <form onSubmit={handleSearch}>
           <div style={{ marginBottom: '1.25rem' }}>
             <label style={{ display: 'block', fontWeight: 600, marginBottom: '0.4rem' }}>

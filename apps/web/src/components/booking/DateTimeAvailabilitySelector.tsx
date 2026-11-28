@@ -126,7 +126,7 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
           setAvailabilityError(data.message || 'Unable to fetch availability');
           if (onAvailabilityChange) onAvailabilityChange(null);
         }
-      } catch (err: any) {
+      } catch {
         if (!isMounted) return;
         setAvailability(null);
         setAvailabilityError('Failed to connect to accommodation server.');
@@ -163,15 +163,15 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '1rem',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+          gap: '1.25rem',
           alignItems: 'flex-start'
         }}
       >
         {/* 1. Date Picker (Blocks past dates dynamically) */}
         <div>
-          <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.35rem' }}>
-            📅 Check-in Date <span style={{ color: '#E53E3E' }}>*</span>
+          <label style={{ display: 'block', fontSize: '0.8rem', letterSpacing: '0.08em', textTransform: 'uppercase', fontWeight: 500, color: 'var(--text-main)', marginBottom: '0.45rem' }}>
+            Check-in Date <span style={{ color: 'var(--status-rejected)' }}>*</span>
           </label>
           <input
             type="date"
@@ -183,20 +183,20 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
             style={{
               width: '100%',
               padding: '0.75rem',
-              borderRadius: '8px',
-              border: '1.5px solid var(--border-color, #E2E8F0)',
-              fontSize: '0.95rem'
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--border-color)',
+              fontSize: '0.92rem'
             }}
           />
-          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.25rem' }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.35rem' }}>
             {isToday ? 'Today (Asia/Kolkata)' : checkInDate ? formatKolkataDate(checkInDate) : 'Select today or future date'}
           </span>
         </div>
 
         {/* 2. Time Slot Dropdown (Starts 12:00 AM, filters past times for today) */}
         <div>
-          <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.35rem' }}>
-            ⏰ Check-in Time <span style={{ color: '#E53E3E' }}>*</span>
+          <label style={{ display: 'block', fontSize: '0.8rem', letterSpacing: '0.08em', textTransform: 'uppercase', fontWeight: 500, color: 'var(--text-main)', marginBottom: '0.45rem' }}>
+            Arrival Slot <span style={{ color: 'var(--status-rejected)' }}>*</span>
           </label>
           <select
             value={checkInTime}
@@ -207,10 +207,10 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
             style={{
               width: '100%',
               padding: '0.75rem',
-              borderRadius: '8px',
-              border: '1.5px solid var(--border-color, #E2E8F0)',
-              fontSize: '0.95rem',
-              backgroundColor: !checkInDate || availableSlots.length === 0 ? '#F7FAFC' : '#FFFFFF'
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--border-color)',
+              fontSize: '0.92rem',
+              backgroundColor: !checkInDate || availableSlots.length === 0 ? 'var(--bg-sandstone-light)' : '#FFFFFF'
             }}
           >
             <option value="">
@@ -226,7 +226,7 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
               </option>
             ))}
           </select>
-          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.25rem' }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.35rem' }}>
             {isToday
               ? 'Showing only future time slots for today'
               : 'All 30-min slots starting from 12:00 AM'}
@@ -235,8 +235,8 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
 
         {/* 3. Duration Selector (12-hour intervals) */}
         <div>
-          <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.35rem' }}>
-            ⏱️ Stay Duration (12-Hr Slots) <span style={{ color: '#E53E3E' }}>*</span>
+          <label style={{ display: 'block', fontSize: '0.8rem', letterSpacing: '0.08em', textTransform: 'uppercase', fontWeight: 500, color: 'var(--text-main)', marginBottom: '0.45rem' }}>
+            Stay Duration <span style={{ color: 'var(--status-rejected)' }}>*</span>
           </label>
           <select
             value={durationHours}
@@ -245,9 +245,9 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
             style={{
               width: '100%',
               padding: '0.75rem',
-              borderRadius: '8px',
-              border: '1.5px solid var(--border-color, #E2E8F0)',
-              fontSize: '0.95rem'
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--border-color)',
+              fontSize: '0.92rem'
             }}
           >
             <option value={12}>12 Hours (Half Day Darshan)</option>
@@ -256,8 +256,8 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
             <option value={48}>48 Hours (2 Full Days)</option>
             <option value={72}>72 Hours (3 Full Days)</option>
           </select>
-          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.25rem' }}>
-            Pilgrim billing is scheduled in 12-hour intervals
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.35rem' }}>
+            Scheduled in 12-hour intervals for devotees
           </span>
         </div>
       </div>
@@ -266,17 +266,17 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
       {computedIso && (
         <div
           style={{
-            backgroundColor: '#F8F9FA',
-            border: '1px solid #E2E8F0',
-            borderRadius: '8px',
-            padding: '0.65rem 1rem',
-            fontSize: '0.86rem',
+            backgroundColor: 'var(--bg-sandstone-light)',
+            border: '1px solid var(--border-color)',
+            borderRadius: 'var(--radius-sm)',
+            padding: '0.75rem 1.25rem',
+            fontSize: '0.84rem',
             color: 'var(--text-main)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             flexWrap: 'wrap',
-            gap: '0.5rem'
+            gap: '0.75rem'
           }}
         >
           <div>
@@ -290,8 +290,8 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
 
       {/* Availability Loading State */}
       {loadingAvailability && (
-        <div style={{ textAlign: 'center', padding: '1rem', color: 'var(--color-primary)', fontSize: '0.9rem' }}>
-          <span>🔄 Verifying live temple inventory...</span>
+        <div style={{ textAlign: 'center', padding: '1rem', color: 'var(--color-primary)', fontSize: '0.85rem' }}>
+          <span>Verifying live inventory...</span>
         </div>
       )}
 
@@ -299,18 +299,17 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
       {availability && !loadingAvailability && (
         <div
           style={{
-            backgroundColor: isSelectedUnavailable ? '#FFF5F5' : '#F7FAFC',
-            border: `1.5px solid ${isSelectedUnavailable ? '#FEB2B2' : 'var(--color-secondary, #C5A059)'}`,
-            borderRadius: '12px',
-            padding: '1.25rem 1.5rem',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.04)'
+            backgroundColor: isSelectedUnavailable ? '#FFF8F7' : 'var(--bg-sandstone-light)',
+            border: `1px solid ${isSelectedUnavailable ? 'rgba(140, 59, 55, 0.3)' : 'var(--border-color)'}`,
+            borderRadius: 'var(--radius-sm)',
+            padding: '1.25rem 1.5rem'
           }}
         >
           <div style={{ marginBottom: '0.85rem' }}>
-            <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
+            <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
               <strong>Selected date:</strong> {formatKolkataDate(computedIso?.inDate || checkInDate)}
             </div>
-            <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+            <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
               <strong>Selected time:</strong> {formatKolkataTime(computedIso?.inDate || '') || checkInTime} ({durationHours} Hours duration)
             </div>
           </div>
@@ -321,7 +320,7 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
               gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
               gap: '1rem',
               marginTop: '1rem',
-              borderTop: '1px solid #E2E8F0',
+              borderTop: '1px solid var(--border-color)',
               paddingTop: '1rem'
             }}
           >
@@ -329,19 +328,19 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
             <div
               style={{
                 backgroundColor: '#FFFFFF',
-                border: '1px solid #E2E8F0',
-                borderRadius: '8px',
+                border: '1px solid var(--border-color)',
+                borderRadius: 'var(--radius-sm)',
                 padding: '0.85rem 1rem',
-                borderLeft: `4px solid ${availability.privateRooms.available > 0 ? '#38A169' : '#E53E3E'}`
+                borderLeft: `3px solid ${availability.privateRooms.available > 0 ? 'var(--status-confirmed)' : 'var(--status-rejected)'}`
               }}
             >
-              <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--color-primary)', marginBottom: '0.4rem' }}>
+              <div style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--color-primary)', marginBottom: '0.35rem' }}>
                 🛏️ Private rooms:
               </div>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: 1.5 }}>
+              <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.5 }}>
                 <div>• {availability.privateRooms.total} total rooms</div>
                 <div>• {availability.privateRooms.booked} room{availability.privateRooms.booked !== 1 ? 's' : ''} booked</div>
-                <div style={{ fontWeight: 600, color: availability.privateRooms.available > 0 ? '#2F855A' : '#C53030' }}>
+                <div style={{ fontWeight: 600, color: availability.privateRooms.available > 0 ? 'var(--status-confirmed)' : 'var(--status-rejected)' }}>
                   • {availability.privateRooms.available} room{availability.privateRooms.available !== 1 ? 's' : ''} available
                 </div>
               </div>
@@ -351,41 +350,41 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
             <div
               style={{
                 backgroundColor: '#FFFFFF',
-                border: '1px solid #E2E8F0',
-                borderRadius: '8px',
+                border: '1px solid var(--border-color)',
+                borderRadius: 'var(--radius-sm)',
                 padding: '0.85rem 1rem',
-                borderLeft: `4px solid ${availability.hall.available > 0 ? '#38A169' : '#E53E3E'}`
+                borderLeft: `3px solid ${availability.hall.available > 0 ? 'var(--status-confirmed)' : 'var(--status-rejected)'}`
               }}
             >
-              <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--color-primary)', marginBottom: '0.4rem' }}>
+              <div style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--color-primary)', marginBottom: '0.35rem' }}>
                 🛌 Hall:
               </div>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: 1.5 }}>
+              <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.5 }}>
                 <div>• {availability.hall.total} total beds</div>
                 <div>• {availability.hall.booked} bed{availability.hall.booked !== 1 ? 's' : ''} booked</div>
-                <div style={{ fontWeight: 600, color: availability.hall.available > 0 ? '#2F855A' : '#C53030' }}>
+                <div style={{ fontWeight: 600, color: availability.hall.available > 0 ? 'var(--status-confirmed)' : 'var(--status-rejected)' }}>
                   • {availability.hall.available} bed{availability.hall.available !== 1 ? 's' : ''} available
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Prominent Out-of-Inventory Warning */}
+          {/* Out-of-Inventory Notice */}
           {isSelectedUnavailable && (
             <div
               style={{
                 marginTop: '1.25rem',
                 padding: '0.85rem 1.15rem',
                 backgroundColor: '#FFF5F5',
-                border: '1.5px solid #E53E3E',
-                borderRadius: '8px',
-                color: '#C53030',
-                fontWeight: 600,
-                fontSize: '0.92rem',
+                border: '1px solid rgba(140, 59, 55, 0.4)',
+                borderRadius: 'var(--radius-sm)',
+                color: 'var(--status-rejected)',
+                fontWeight: 500,
+                fontSize: '0.88rem',
                 textAlign: 'center'
               }}
             >
-              ⚠️ Sorry, no accommodation is available for your selected date and time. Please choose another date or time.
+              ⚠️ No accommodation is available for your selected date and time. Please select another slot.
             </div>
           )}
         </div>
@@ -393,7 +392,7 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
 
       {/* Error State */}
       {availabilityError && (
-        <div style={{ padding: '0.75rem', backgroundColor: '#FFF5F5', border: '1px solid #FEB2B2', borderRadius: '8px', color: '#C53030', fontSize: '0.85rem' }}>
+        <div style={{ padding: '0.75rem 1rem', backgroundColor: '#FFF5F5', border: '1px solid rgba(140, 59, 55, 0.3)', borderRadius: 'var(--radius-sm)', color: 'var(--status-rejected)', fontSize: '0.84rem' }}>
           {availabilityError}
         </div>
       )}

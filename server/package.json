@@ -8,13 +8,14 @@
     "build": "tsc",
     "start": "node dist/app.js",
     "reset:owner": "ts-node src/scripts/resetOwner.ts",
-    "test": "ts-node src/tests/bookingDateTime.test.ts && ts-node src/tests/authSecurity.test.ts && ts-node src/tests/idorSecurity.test.ts && ts-node src/tests/deploymentSecurity.test.ts && ts-node src/tests/abuseProtection.test.ts && ts-node src/tests/secretScanning.test.ts && ts-node src/tests/inputValidationSecurity.test.ts",
+    "test": "ts-node src/tests/bookingDateTime.test.ts && ts-node src/tests/authSecurity.test.ts && ts-node src/tests/idorSecurity.test.ts && ts-node src/tests/deploymentSecurity.test.ts && ts-node src/tests/abuseProtection.test.ts && ts-node src/tests/secretScanning.test.ts && ts-node src/tests/inputValidationSecurity.test.ts && ts-node src/tests/phonepePaymentSecurity.test.ts",
     "test:auth": "ts-node src/tests/authSecurity.test.ts",
     "test:idor": "ts-node src/tests/idorSecurity.test.ts",
     "test:deploy": "ts-node src/tests/deploymentSecurity.test.ts",
     "test:abuse": "ts-node src/tests/abuseProtection.test.ts",
     "test:secrets": "ts-node src/tests/secretScanning.test.ts",
-    "test:validation": "ts-node src/tests/inputValidationSecurity.test.ts"
+    "test:validation": "ts-node src/tests/inputValidationSecurity.test.ts",
+    "test:phonepe": "ts-node src/tests/phonepePaymentSecurity.test.ts"
   },
   "dependencies": {
     "@vadapalli/types": "*",

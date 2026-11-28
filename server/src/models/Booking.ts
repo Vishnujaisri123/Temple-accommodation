@@ -19,6 +19,8 @@ export interface IBooking extends Document {
   totalAmount: number;
   paymentStatus: 'PENDING' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED';
   paymentReference?: string;
+  merchantTransactionId?: string;
+  phonepeTransactionId?: string;
   bookingStatus: 'PENDING_PAYMENT' | 'PAYMENT_SUBMITTED' | 'CONFIRMATION_PENDING' | 'CONFIRMED' | 'COMPLETED' | 'REJECTED';
   policyAccepted: boolean;
   policyAcceptedAt?: Date;
@@ -48,6 +50,8 @@ const bookingSchema = new Schema({
   totalAmount: { type: Number, required: true },
   paymentStatus: { type: String, enum: ['PENDING', 'SUBMITTED', 'VERIFIED', 'REJECTED'], default: 'PENDING' },
   paymentReference: { type: String },
+  merchantTransactionId: { type: String, sparse: true, index: true },
+  phonepeTransactionId: { type: String, sparse: true, index: true },
   bookingStatus: { type: String, enum: ['PENDING_PAYMENT', 'PAYMENT_SUBMITTED', 'CONFIRMATION_PENDING', 'CONFIRMED', 'COMPLETED', 'REJECTED'], default: 'PENDING_PAYMENT' },
   policyAccepted: { type: Boolean, required: true },
   policyAcceptedAt: { type: Date },
@@ -64,5 +68,6 @@ bookingSchema.index({ accommodationId: 1, checkIn: 1, checkOut: 1 });
 bookingSchema.index({ bedIds: 1, checkIn: 1, checkOut: 1 });
 bookingSchema.index({ bookingStatus: 1, createdAt: 1 });
 bookingSchema.index({ checkIn: 1, checkOut: 1, bookingStatus: 1 });
+bookingSchema.index({ paymentReference: 1 }, { sparse: true });
 
 export const Booking = mongoose.model<IBooking>('Booking', bookingSchema);

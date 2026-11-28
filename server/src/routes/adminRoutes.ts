@@ -7,6 +7,7 @@ import { Accommodation } from '../models/Accommodation';
 import { Bed } from '../models/Bed';
 import { Settings } from '../models/Settings';
 import { Owner } from '../models/Owner';
+import { PaymentAuditLog } from '../models/PaymentAuditLog';
 import { requireOwnerAuth, AuthenticatedRequest } from '../middleware/authMiddleware';
 import {
   loginRateLimiter,
@@ -23,7 +24,7 @@ import {
   handleServerError
 } from '../utils/security';
 import { EmailService } from '../services/emailService';
-import { securityLogger } from '../utils/securityLogger';
+import { securityLogger, getClientIp } from '../utils/securityLogger';
 import {
   AdminLoginSchema,
   AdminRegisterSchema,
@@ -836,19 +837,94 @@ router.get('/settings', requireOwnerAuth, async (req: AuthenticatedRequest, res:
 // PUT /api/admin/settings
 router.put('/settings', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const clientIp = getClientIp(req);
     const parsed = SettingsUpdateSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message || 'Invalid settings payload.' });
     }
     const validatedData = parsed.data;
 
+    // 1. Role-Based Access Control: Only 'OWNER' can modify property settings and payment configuration
+    if (!req.owner || req.owner.role !== 'OWNER') {
+      securityLogger.securityAlert('PAYMENT_SETTINGS_UNAUTHORIZED_ATTEMPT', {
+        ip: clientIp,
+        username: req.owner?.username || 'UNKNOWN',
+        details: { message: 'Non-owner account attempted to modify property or payment settings' }
+      });
+      await PaymentAuditLog.create({
+        eventType: 'PAYMENT_SETTINGS_UNAUTHORIZED_ATTEMPT',
+        severity: 'CRITICAL',
+        performedBy: req.owner?.username || 'UNKNOWN',
+        ip: clientIp,
+        userAgent: req.headers['user-agent'],
+        details: { message: 'Non-owner account attempted to modify settings' }
+      });
+      return res.status(403).json({
+        success: false,
+        message: 'Access forbidden: Only the primary property owner has authorization to modify property and payment configuration.'
+      });
+    }
+
+    // 2. Step-up Authentication for Payment / UPI Configuration Changes
+    const isChangingPaymentRouting = validatedData.upiId !== undefined || validatedData.upiName !== undefined;
+    if (isChangingPaymentRouting) {
+      const ownerRecord = await Owner.findById(req.owner._id).select('+passwordHash');
+      if (!ownerRecord || !validatedData.currentPassword || !(await ownerRecord.comparePassword(validatedData.currentPassword))) {
+        securityLogger.securityAlert('PAYMENT_SETTINGS_UNAUTHORIZED_ATTEMPT', {
+          ip: clientIp,
+          username: req.owner.username,
+          details: { message: 'Step-up password authentication failed when updating UPI payment settings' }
+        });
+        await PaymentAuditLog.create({
+          eventType: 'PAYMENT_SETTINGS_UNAUTHORIZED_ATTEMPT',
+          severity: 'CRITICAL',
+          performedBy: req.owner.username,
+          ip: clientIp,
+          userAgent: req.headers['user-agent'],
+          details: { message: 'Step-up password authentication failed for UPI change' }
+        });
+        return res.status(403).json({
+          success: false,
+          message: 'Step-up authentication failed: Valid owner password is required to modify payment configuration.'
+        });
+      }
+    }
+
     let settings = await Settings.findOne();
+    const previousUpiId = settings?.upiId;
+
+    // Exclude currentPassword from being persisted into Settings document
+    const { currentPassword, ...settingsToSave } = validatedData;
+
     if (!settings) {
-      settings = new Settings(validatedData);
+      settings = new Settings(settingsToSave);
     } else {
-      Object.assign(settings, validatedData);
+      Object.assign(settings, settingsToSave);
     }
     await settings.save();
+
+    // 3. Log Tamper-Resistant Payment Audit Record
+    await PaymentAuditLog.create({
+      eventType: 'PAYMENT_SETTINGS_CHANGED',
+      severity: isChangingPaymentRouting ? 'HIGH' : 'INFO',
+      performedBy: req.owner.username,
+      ip: clientIp,
+      userAgent: req.headers['user-agent'],
+      details: {
+        changedKeys: Object.keys(settingsToSave),
+        previousUpiId,
+        newUpiId: validatedData.upiId
+      }
+    });
+
+    // 4. Send Security Alert to Owner
+    if (isChangingPaymentRouting) {
+      await EmailService.sendSecurityAlert(
+        req.owner.email || process.env.ADMIN_EMAIL || 'owner@vadapallitemple.com',
+        'SECURITY ALERT: Payment & UPI Settings Updated',
+        `Payment configuration was modified by owner "${req.owner.username}" from IP: ${clientIp}. If this was not you, please rotate your password immediately.`
+      );
+    }
 
     // Also update room prices if provided in request
     if (req.body.room1Price) {

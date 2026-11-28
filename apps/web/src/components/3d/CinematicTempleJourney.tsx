@@ -147,12 +147,7 @@ const SceneContent: React.FC<SceneContentProps> = ({
           mesh.frustumCulled = true;
           const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           materials.forEach((m) => {
-            m.side = THREE.FrontSide; // Enable backface culling on Swamy's 1.95M polygons
-            if ('roughness' in m) {
-              const stdMat = m as THREE.MeshStandardMaterial;
-              stdMat.roughness = 0.5;
-              stdMat.metalness = 0.05;
-            }
+            m.side = THREE.FrontSide; // Enable backface culling on Swamy's polygons
           });
         }
       });
@@ -165,20 +160,26 @@ const SceneContent: React.FC<SceneContentProps> = ({
   // Coordinated camera journey driven by useFrame and smooth damping
   useFrame((state, delta) => {
     const targetP = progressRef.current;
-    // Fast responsive dampening (16.0) aligned with Lenis smooth momentum scrolling
-    currentProgress.current = THREE.MathUtils.damp(
-      currentProgress.current,
-      targetP,
-      16.0,
-      delta
-    );
+    // Responsive dampening: faster tracking on touch screens to eliminate lag
+    const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+    const dampRate = isTouch ? 30.0 : 20.0;
+
+    if (Math.abs(currentProgress.current - targetP) < 0.0006) {
+      currentProgress.current = targetP;
+    } else {
+      currentProgress.current = THREE.MathUtils.damp(
+        currentProgress.current,
+        targetP,
+        dampRate,
+        delta
+      );
+    }
 
     const p = currentProgress.current;
 
-    // Toggle Swamy visibility: only render when camera enters or approaches (p >= 0.35)
-    // Completely eliminates 1.95M triangle draw pass during exterior stages!
+    // Toggle Swamy visibility: only render when camera approaches inner pathway (p >= 0.32)
     if (swamyGroupRef.current) {
-      const isSwamyVisible = p >= 0.35;
+      const isSwamyVisible = p >= 0.32;
       if (swamyGroupRef.current.visible !== isSwamyVisible) {
         swamyGroupRef.current.visible = isSwamyVisible;
       }
@@ -199,7 +200,7 @@ const SceneContent: React.FC<SceneContentProps> = ({
     // When devotee starts scrolling down into the temple (p > 0.08),
     // user drag yaw smoothly re-aligns back to 0 so the journey enters straight
     const targetYaw = p > 0.08 ? 0 : userYawRef.current;
-    dampedYaw.current = THREE.MathUtils.damp(dampedYaw.current, targetYaw, 6.0, delta);
+    dampedYaw.current = THREE.MathUtils.damp(dampedYaw.current, targetYaw, 8.0, delta);
 
     if (complexGroupRef.current) {
       complexGroupRef.current.rotation.y = baseYawRef.current + dampedYaw.current;
@@ -208,7 +209,7 @@ const SceneContent: React.FC<SceneContentProps> = ({
 
   return (
     <>
-      {/* Optimized Daylight / Exterior Illumination (No dynamic shadow map depth pass) */}
+      {/* Natural Ambient and Directional Illumination without artificial point light glare */}
       <ambientLight intensity={1.1} color="#FFFDF5" />
       <directionalLight
         position={[6, 10, 5]}
@@ -224,7 +225,6 @@ const SceneContent: React.FC<SceneContentProps> = ({
         <primitive object={templeGltf.scene} />
 
         {/* 2. Swamy Deity placed in the Down Center of the Temple */}
-        {/* Hidden during exterior stages (p < 0.35) to save 1.95M triangles */}
         <group
           ref={swamyGroupRef}
           position={[0, -0.297, 0]}
@@ -890,10 +890,10 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
           {/* Full-Screen 3D Canvas - Pauses when off-screen or tab hidden for zero CPU/GPU overhead */}
           <Canvas
             camera={{ position: [0, 0.22, 2.25], fov: 46, near: 0.05, far: 25 }}
-            dpr={[1, Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 1.25)]}
+            dpr={[1, Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 1.5)]}
             frameloop={isInView && isDocumentVisible ? 'always' : 'never'}
             gl={{
-              powerPreference: 'default',
+              powerPreference: 'high-performance',
               antialias: true,
               alpha: true,
               stencil: false,
@@ -1178,7 +1178,7 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
               alignItems: 'center',
               padding: '3rem 1.5rem 3.5rem 1.5rem',
               textAlign: 'center',
-              background: 'radial-gradient(circle at 50% 60%, rgba(255, 215, 0, 0.08) 0%, rgba(18, 12, 10, 0.5) 100%)'
+              background: 'radial-gradient(circle at 50% 60%, transparent 0%, rgba(18, 12, 10, 0.45) 100%)'
             }}
           >
             {/* Top Sacred Mantra */}

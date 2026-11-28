@@ -14,7 +14,20 @@ export type SecurityEventType =
   | 'UNUSUAL_TRAFFIC_BURST'
   | 'API_CLIENT_ERROR'
   | 'API_SERVER_ERROR'
-  | 'SECURITY_CONFIG_WARNING';
+  | 'SECURITY_CONFIG_WARNING'
+  | 'PAYMENT_INITIATED'
+  | 'PAYMENT_SUCCESS_VERIFIED'
+  | 'PAYMENT_WEBHOOK_RECEIVED'
+  | 'PAYMENT_WEBHOOK_SIGNATURE_INVALID'
+  | 'PAYMENT_AMOUNT_MISMATCH'
+  | 'PAYMENT_CURRENCY_MISMATCH'
+  | 'PAYMENT_MERCHANT_ID_MISMATCH'
+  | 'PAYMENT_DUPLICATE_WEBHOOK_REPLAY'
+  | 'PAYMENT_UNEXPECTED_TRANSACTION_ID'
+  | 'PAYMENT_STATUS_API_VERIFICATION_FAILED'
+  | 'PAYMENT_CHECKOUT_URL_UNTRUSTED'
+  | 'PAYMENT_SETTINGS_CHANGED'
+  | 'PAYMENT_SETTINGS_UNAUTHORIZED_ATTEMPT';
 
 export interface SecurityEventMetadata {
   ip?: string;
@@ -51,6 +64,9 @@ export const sanitizeForLogging = (obj: any): any => {
     'cookie',
     'auth_token',
     'phonepe_salt_key',
+    'saltkey',
+    'x-verify',
+    'checksum',
     'creditcard',
     'cvv',
     'utrreference'

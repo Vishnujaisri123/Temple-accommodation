@@ -5,57 +5,121 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 const Rooms = () => {
   const [accommodations, setAccommodations] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetch(`${API_BASE}/accommodations`)
       .then(res => res.json())
       .then(data => {
-        if (data.success) setAccommodations(data.data);
+        if (data.success && Array.isArray(data.data)) {
+          setAccommodations(data.data);
+        }
       })
-      .catch(err => console.error("Error fetching accommodations:", err));
+      .catch(err => console.error("Error fetching accommodations:", err))
+      .finally(() => setLoading(false));
   }, []);
 
   return (
-    <section className="animate-fade-in" style={{ padding: '4rem 2rem', maxWidth: '1200px', margin: '0 auto' }}>
-      <div style={{ textAlign: 'center', marginBottom: '4rem' }}>
-        <h1 style={{ fontSize: '3rem', color: 'var(--color-primary)' }}>Our Accommodation</h1>
-        <p style={{ fontSize: '1.2rem', color: 'var(--text-muted)' }}>Choose from our private rooms or shared hall beds.</p>
+    <section className="animate-fade-in" style={{ padding: '5rem 1.5rem 6rem 1.5rem', maxWidth: '1240px', margin: '0 auto' }}>
+      <div style={{ textAlign: 'center', marginBottom: '4.5rem' }}>
+        <span className="editorial-eyebrow">The Residences</span>
+        <h1 style={{ fontSize: 'clamp(2.4rem, 4vw, 3.2rem)', color: 'var(--color-primary)', margin: '0.4rem 0 1rem 0', fontWeight: 500 }}>
+          Sanctuary Accommodations
+        </h1>
+        <div className="luxury-divider"><span>❖</span></div>
+        <p style={{ fontSize: '1.05rem', color: 'var(--text-muted)', maxWidth: '640px', margin: '0 auto', lineHeight: 1.7, fontWeight: 300 }}>
+          Thoughtfully appointed accommodations located 200 meters from Sri Venkateswara Swamy Temple. Choose from private suites or clean individual hall beds.
+        </p>
       </div>
 
-      <div className="grid-auto-fit">
-        {accommodations.map((acc) => (
-          <div key={acc._id} className="card">
-            <div style={{ height: '250px', backgroundColor: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '3rem' }}>
-              {acc.type === 'PRIVATE_ROOM' ? '🛏️' : '🛌'}
-            </div>
-            <div style={{ padding: '2rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                <h2 style={{ margin: 0 }}>{acc.name}</h2>
-                <span style={{ fontSize: '1.25rem', fontWeight: 'bold', color: 'var(--color-primary)' }}>
-                  ₹{acc.pricePerDay}<small style={{color:'var(--text-muted)', fontSize:'0.9rem'}}>{acc.type === 'PRIVATE_ROOM' ? '/12 hours' : '/bed/12 hours'}</small>
-                </span>
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: '4rem 0', color: 'var(--text-muted)' }}>
+          <div style={{ fontSize: '0.85rem', letterSpacing: '0.12em', textTransform: 'uppercase' }}>Loading sanctuary residences...</div>
+        </div>
+      ) : (
+        <div className="grid-auto-fit">
+          {accommodations.map((acc) => {
+            const isHall = acc.type === 'HALL';
+            return (
+              <div
+                key={acc._id}
+                className={`card ${isHall ? 'card-gold-accent' : 'card-primary-accent'}`}
+                style={{ display: 'flex', flexDirection: 'column' }}
+              >
+                {/* Visual Header Banner */}
+                <div
+                  style={{
+                    height: '180px',
+                    backgroundColor: 'var(--bg-sandstone-light)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderBottom: '1px solid var(--border-color)',
+                    padding: '1.5rem',
+                    textAlign: 'center'
+                  }}
+                >
+                  <div style={{ fontSize: '2.5rem', marginBottom: '0.4rem' }}>
+                    {isHall ? '🛌' : '🛏️'}
+                  </div>
+                  <span style={{ fontSize: '0.72rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--color-olive)', fontWeight: 500 }}>
+                    {isHall ? 'Community Lodging' : 'Private Suite'}
+                  </span>
+                </div>
+
+                <div style={{ padding: '2.25rem 2rem', flex: 1, display: 'flex', flexDirection: 'column' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
+                    <h2 style={{ margin: 0, fontSize: '1.45rem', color: 'var(--color-primary)', fontWeight: 500 }}>
+                      {acc.name}
+                    </h2>
+                    <div style={{ textAlign: 'right' }}>
+                      <span style={{ fontSize: '1.45rem', fontWeight: 600, color: 'var(--color-primary)', fontFamily: 'var(--font-serif)' }}>
+                        ₹{acc.pricePerDay}
+                      </span>
+                      <small style={{ color: 'var(--text-muted)', fontSize: '0.74rem', display: 'block', letterSpacing: '0.04em' }}>
+                        {isHall ? 'per bed / 12h' : '/ 12 hours'}
+                      </small>
+                    </div>
+                  </div>
+
+                  <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', lineHeight: 1.65, marginBottom: '1.5rem', flex: 1 }}>
+                    {acc.description}
+                  </p>
+
+                  <div style={{ backgroundColor: 'var(--bg-sandstone-light)', padding: '1rem 1.25rem', borderRadius: 'var(--radius-sm)', marginBottom: '1.75rem', fontSize: '0.84rem', lineHeight: 1.6 }}>
+                    {!isHall ? (
+                      <>
+                        <div style={{ margin: '0.25rem 0' }}>👥 <strong>Capacity:</strong> Max {acc.capacity.adults} Adults & up to {acc.capacity.children} children (&lt;15)</div>
+                        <div style={{ margin: '0.25rem 0' }}>🚿 <strong>Bathroom:</strong> Attached private {acc.bathroomType.toLowerCase()} bathroom with geyser</div>
+                        <div style={{ margin: '0.25rem 0' }}>⚡ <strong>Amenities:</strong> Power backup, ceiling fan, purified RO water</div>
+                      </>
+                    ) : (
+                      <>
+                        <div style={{ margin: '0.25rem 0' }}>🛏️ <strong>Beds:</strong> {acc.capacity.adults} Individual single cots bookable independently</div>
+                        <div style={{ margin: '0.25rem 0' }}>🚿 <strong>Bathroom:</strong> Clean shared {acc.bathroomType.toLowerCase()} bathroom</div>
+                        <div style={{ margin: '0.25rem 0' }}>⚡ <strong>Amenities:</strong> Mobile charging points, ceiling fans</div>
+                      </>
+                    )}
+                  </div>
+
+                  <Link
+                    to={`/book/${acc._id}`}
+                    className={`btn ${isHall ? 'btn-gold' : 'btn-primary'}`}
+                    style={{ width: '100%' }}
+                  >
+                    {isHall ? 'Select Hall Beds' : 'Reserve Room'}
+                  </Link>
+                </div>
               </div>
-              <p style={{ color: 'var(--text-muted)', marginBottom: '1.5rem' }}>{acc.description}</p>
-              <ul style={{ listStyle: 'none', padding: 0, marginBottom: '2rem', color: 'var(--text-muted)' }}>
-                {acc.type === 'PRIVATE_ROOM' ? (
-                  <>
-                    <li style={{ marginBottom: '0.5rem' }}>👥 Max {acc.capacity.adults} Adults</li>
-                    <li style={{ marginBottom: '0.5rem' }}>👶 Up to {acc.capacity.children} children (under 15) allowed</li>
-                  </>
-                ) : (
-                  <>
-                    <li style={{ marginBottom: '0.5rem' }}>🛏️ {acc.capacity.adults} Individual Beds available</li>
-                    <li style={{ marginBottom: '0.5rem' }}>👥 Book 1 to {acc.capacity.adults} beds</li>
-                  </>
-                )}
-                <li style={{ marginBottom: '0.5rem' }}>🚿 {acc.bathroomType} Bathroom</li>
-              </ul>
-              <Link to={`/book/${acc._id}`} className={acc.type === 'PRIVATE_ROOM' ? "btn btn-primary" : "btn btn-secondary"} style={{ width: '100%', borderColor: acc.type === 'HALL' ? 'var(--color-primary)' : 'transparent', color: acc.type === 'HALL' ? 'var(--color-primary)' : '#fff' }}>
-                {acc.type === 'PRIVATE_ROOM' ? 'Book Now' : 'Check Bed Availability'}
-              </Link>
-            </div>
-          </div>
-        ))}
+            );
+          })}
+        </div>
+      )}
+
+      {/* Verified Inventory Notice */}
+      <div style={{ marginTop: '3.5rem', padding: '1.5rem', backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', textAlign: 'center', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+        📌 <strong>Authentic Property Capacity:</strong> Vadapalli Sanctuary offers exactly 2 private rooms (Room 1 and Room 2) and 1 community hall with 5 individual beds. There are no other accommodations on the property.
       </div>
     </section>
   );

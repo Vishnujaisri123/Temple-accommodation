@@ -177,6 +177,8 @@ export const SettingsUpdateSchema = z.object({
   gstEnabled: z.boolean().optional(),
   gstPercent: z.number().min(0).max(100).optional(),
   upiId: z.string().regex(/^[a-zA-Z0-9.\-_@]+$/, "Invalid UPI ID format").max(100).optional(),
+  upiName: z.string().max(100).optional(),
+  currentPassword: z.string().max(128).optional(),
   room1Price: z.number().min(0).max(100000).optional(),
   room2Price: z.number().min(0).max(100000).optional(),
   hallBedPrice: z.number().min(0).max(100000).optional()

@@ -32,3 +32,7 @@ yarn-error.log*
 
 # Brain & scratch directories
 scratch/
+
+# Large 3D model backups and staging files
+*.backup.glb
+*.opt.glb

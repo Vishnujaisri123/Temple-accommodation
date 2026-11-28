@@ -6,7 +6,7 @@ export interface IOwner extends Document {
   username: string;
   email: string;
   passwordHash: string;
-  role: 'OWNER';
+  role: 'OWNER' | 'ADMIN' | 'STAFF';
   isEmailVerified: boolean;
   emailVerificationToken?: string;
   emailVerificationExpires?: Date;
@@ -34,7 +34,7 @@ const ownerSchema = new Schema({
   username: { type: String, required: true, unique: true, trim: true, lowercase: true },
   email: { type: String, required: true, unique: true, trim: true, lowercase: true },
   passwordHash: { type: String, required: true, select: false },
-  role: { type: String, enum: ['OWNER'], default: 'OWNER' },
+  role: { type: String, enum: ['OWNER', 'ADMIN', 'STAFF'], default: 'OWNER' },
   isEmailVerified: { type: Boolean, default: false },
   emailVerificationToken: { type: String, select: false },
   emailVerificationExpires: { type: Date, select: false },
