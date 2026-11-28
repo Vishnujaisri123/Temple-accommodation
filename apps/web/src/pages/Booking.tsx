@@ -9,29 +9,9 @@ import {
   formatKolkataDate,
   formatKolkataTime
 } from '../utils/dateTime';
-
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-
-interface AccommodationItem {
-  _id: string;
-  name: string;
-  type: 'PRIVATE_ROOM' | 'HALL';
-  description: string;
-  capacity: { adults: number; children: number };
-  pricePerDay: number;
-  bathroomType: string;
-  active: boolean;
-  available?: boolean;
-  totalBeds?: number;
-  availableBeds?: number;
-  availableBedIds?: string[];
-  beds?: Array<{
-    _id: string;
-    bedNumber: number;
-    pricePerDay: number;
-    available: boolean;
-  }>;
-}
+import { DEFAULT_ACCOMMODATIONS } from '../data/accommodations';
+import type { AccommodationItem } from '../data/accommodations';
+import { API_BASE } from '../utils/api';
 
 const Booking: React.FC = () => {
   const { id } = useParams();
@@ -39,8 +19,9 @@ const Booking: React.FC = () => {
   const navigate = useNavigate();
 
   const [step, setStep] = useState(1);
-  const [accommodations, setAccommodations] = useState<AccommodationItem[]>([]);
-  const [loadingAccommodations, setLoadingAccommodations] = useState(true);
+  // Initialize immediately with authentic sanctuary accommodations for instant 0ms rendering
+  const [accommodations, setAccommodations] = useState<AccommodationItem[]>(DEFAULT_ACCOMMODATIONS);
+  const [loadingAccommodations, setLoadingAccommodations] = useState(false);
 
   // Date, Time & Duration State
   const [checkInDate, setCheckInDate] = useState<string>('');
@@ -48,7 +29,7 @@ const Booking: React.FC = () => {
   const [durationHours, setDurationHours] = useState<number>(12);
 
   // Selected Accommodation & Beds
-  const [selectedAccId, setSelectedAccId] = useState<string>('');
+  const [selectedAccId, setSelectedAccId] = useState<string>(DEFAULT_ACCOMMODATIONS[0]._id);
   const [selectedBedIds, setSelectedBedIds] = useState<string[]>([]);
   const [accommodationFilter, setAccommodationFilter] = useState<'ALL' | 'PRIVATE_ROOM' | 'HALL'>('ALL');
   const [liveAvailability, setLiveAvailability] = useState<AvailabilityData | null>(null);
@@ -67,17 +48,32 @@ const Booking: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // 1. Fetch all accommodations from backend on mount
+  // 1. Fetch live accommodations from backend with graceful timeout fallback
   useEffect(() => {
-    fetch(`${API_BASE}/accommodations`)
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
+
+    fetch(`${API_BASE}/accommodations`, { signal: controller.signal })
       .then(res => res.json())
       .then(data => {
-        if (data.success && Array.isArray(data.data)) {
+        if (data.success && Array.isArray(data.data) && data.data.length > 0) {
           setAccommodations(data.data);
         }
       })
-      .catch(err => console.error("Error fetching accommodations:", err))
-      .finally(() => setLoadingAccommodations(false));
+      .catch(err => {
+        if (err.name !== 'AbortError') {
+          console.warn("Using baseline accommodations for booking:", err.message);
+        }
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
+        setLoadingAccommodations(false);
+      });
+
+    return () => {
+      controller.abort();
+      clearTimeout(timeoutId);
+    };
   }, []);
 
   // 2. Initialize from URL parameter (e.g. /book/:id) or query params

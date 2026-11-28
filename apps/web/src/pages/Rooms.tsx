@@ -1,22 +1,40 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+import { DEFAULT_ACCOMMODATIONS } from '../data/accommodations';
+import type { AccommodationItem } from '../data/accommodations';
+import { API_BASE } from '../utils/api';
 
 const Rooms = () => {
-  const [accommodations, setAccommodations] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Initialize immediately with authentic sanctuary accommodations for instant 0ms rendering
+  const [accommodations, setAccommodations] = useState<AccommodationItem[]>(DEFAULT_ACCOMMODATIONS);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    fetch(`${API_BASE}/accommodations`)
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
+
+    fetch(`${API_BASE}/accommodations`, { signal: controller.signal })
       .then(res => res.json())
       .then(data => {
-        if (data.success && Array.isArray(data.data)) {
+        if (data.success && Array.isArray(data.data) && data.data.length > 0) {
           setAccommodations(data.data);
         }
       })
-      .catch(err => console.error("Error fetching accommodations:", err))
-      .finally(() => setLoading(false));
+      .catch(err => {
+        // Silent fallback: keep DEFAULT_ACCOMMODATIONS so user is never blocked
+        if (err.name !== 'AbortError') {
+          console.warn("Using offline sanctuary accommodations fallback:", err.message);
+        }
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
+        setLoading(false);
+      });
+
+    return () => {
+      controller.abort();
+      clearTimeout(timeoutId);
+    };
   }, []);
 
   return (

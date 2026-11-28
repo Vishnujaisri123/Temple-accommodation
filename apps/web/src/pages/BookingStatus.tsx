@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { API_BASE } from '../utils/api';
 
 const BookingStatus = () => {
   const [searchParams] = useSearchParams();
@@ -20,7 +21,6 @@ const BookingStatus = () => {
     setErrorMsg(null);
 
     try {
-      const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
       const headers: Record<string, string> = {};
       if (tokenVal) headers['X-Booking-Token'] = tokenVal;
       if (phoneVal) headers['X-Booking-Phone'] = phoneVal;
@@ -103,7 +103,6 @@ const BookingStatus = () => {
     setErrorMsg(null);
 
     try {
-      const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
       const headers: Record<string, string> = {
         'Content-Type': 'application/json'
       };

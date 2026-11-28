@@ -42,7 +42,8 @@ const AppContent = () => {
             <Route path="/" element={<Home />} />
             <Route path="/rooms" element={<Rooms />} />
             <Route path="/rooms/:id" element={<RoomDetails />} />
-            <Route path="/book/:id?" element={<Booking />} />
+            <Route path="/book" element={<Booking />} />
+            <Route path="/book/:id" element={<Booking />} />
             <Route path="/payment/status" element={<PaymentStatus />} />
             <Route path="/status" element={<BookingStatus />} />
             <Route path="/contact" element={<Contact />} />

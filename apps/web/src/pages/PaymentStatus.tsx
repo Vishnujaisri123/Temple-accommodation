@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
+import { API_BASE } from '../utils/api';
 
 const PaymentStatus = () => {
   const [searchParams] = useSearchParams();
@@ -13,7 +14,6 @@ const PaymentStatus = () => {
     // Proactively verify status with backend server-to-server gateway check
     const verifyWithServer = async () => {
       try {
-        const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
         const headers: Record<string, string> = {
           'Content-Type': 'application/json'
         };
