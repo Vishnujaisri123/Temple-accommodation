@@ -1,315 +1,469 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import {
-  DateTimeAvailabilitySelector
+  DateTimeAvailabilitySelector,
+  type AvailabilityData
 } from '../components/booking/DateTimeAvailabilitySelector';
-import type { AvailabilityData } from '../components/booking/DateTimeAvailabilitySelector';
-import {
-  toKolkataIsoString,
-  formatKolkataDate,
-  formatKolkataTime
-} from '../utils/dateTime';
-import { DEFAULT_ACCOMMODATIONS } from '../data/accommodations';
-import type { AccommodationItem } from '../data/accommodations';
+import { toKolkataIsoString } from '../utils/dateTime';
 import { API_BASE } from '../utils/api';
+import { DEFAULT_ACCOMMODATIONS, type AccommodationItem } from '../data/accommodations';
+import {
+  parseFiltersFromSearchParams,
+  saveNonPersonalFilters,
+  buildFilterQueryString,
+  getCanonicalAccommodationSlug,
+  resolveAccommodationByParam,
+  type AccommodationPreference
+} from '../utils/bookingFilters';
+import { SITE_PHONE_DISPLAY, SITE_PHONE_TEL } from '../config/siteConfig';
+
+interface RazorpaySuccessResponse {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayFailedResponse {
+  error?: {
+    code?: string;
+    description?: string;
+    reason?: string;
+  };
+}
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (event: 'payment.failed', handler: (response: RazorpayFailedResponse) => void) => void;
+}
+
+interface RazorpayConstructor {
+  new (options: Record<string, unknown>): RazorpayInstance;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: RazorpayConstructor;
+  }
+}
+
+interface BookingResponseData {
+  bookingId: string;
+  totalAmount: number;
+  expectedAmountPaise?: number;
+  currency?: string;
+  holdExpiresAt?: string;
+  bookingStatus: string;
+  paymentStatus: string;
+  bookingAccessToken?: string;
+}
+
+const loadRazorpayCheckoutScript = (): Promise<boolean> => {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (window.Razorpay) return Promise.resolve(true);
+
+  return new Promise((resolve) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
+    );
+    if (existing) {
+      existing.addEventListener('load', () => resolve(Boolean(window.Razorpay)), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+};
+
+const formatCountdown = (seconds: number): string => {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+};
+
+const isMongoId = (val: string): boolean => /^[a-fA-F0-9]{24}$/.test(val);
 
 const Booking: React.FC = () => {
-  const { id } = useParams();
-  const [searchParams] = useSearchParams();
+  const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [step, setStep] = useState(1);
-  // Initialize immediately with authentic sanctuary accommodations for instant 0ms rendering
+  const [initialFilters] = useState(() => parseFiltersFromSearchParams(searchParams));
+
+  // Core Booking Flow Steps: 1 = Stay & Details, 2 = Review & Policy, 3 = Razorpay Checkout
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+
+  // Inventory & Selection States
   const [accommodations, setAccommodations] = useState<AccommodationItem[]>(DEFAULT_ACCOMMODATIONS);
-  const [loadingAccommodations, setLoadingAccommodations] = useState(false);
-
-  // Date, Time & Duration State
-  const [checkInDate, setCheckInDate] = useState<string>('');
-  const [checkInTime, setCheckInTime] = useState<string>('');
-  const [durationHours, setDurationHours] = useState<number>(12);
-
-  // Selected Accommodation & Beds
-  const [selectedAccId, setSelectedAccId] = useState<string>(DEFAULT_ACCOMMODATIONS[0]._id);
+  const [loadingInitial, setLoadingInitial] = useState(true);
+  const [accommodationFilter, setAccommodationFilter] = useState<AccommodationPreference>(
+    initialFilters.accommodationType
+  );
+  const [selectedAccId, setSelectedAccId] = useState<string>(() => {
+    const resolved = resolveAccommodationByParam(DEFAULT_ACCOMMODATIONS, id || searchParams.get('acc') || undefined);
+    return resolved ? resolved._id : DEFAULT_ACCOMMODATIONS[0]._id;
+  });
   const [selectedBedIds, setSelectedBedIds] = useState<string[]>([]);
-  const [accommodationFilter, setAccommodationFilter] = useState<'ALL' | 'PRIVATE_ROOM' | 'HALL'>('ALL');
-  const [liveAvailability, setLiveAvailability] = useState<AvailabilityData | null>(null);
 
-  // Guest Details
+  // Check-In / Check-Out States (Asia/Kolkata synced)
+  const [checkInDate, setCheckInDate] = useState<string>(initialFilters.checkInDate);
+  const [checkInTime, setCheckInTime] = useState<string>(initialFilters.checkInTime);
+  const [durationHours, setDurationHours] = useState<number>(initialFilters.durationHours);
+  const [liveAvailability, setLiveAvailability] = useState<AvailabilityData | null>(null);
+  const [availabilityState, setAvailabilityState] = useState<{ loading: boolean; error: string | null }>({
+    loading: false,
+    error: null
+  });
+
+  // Guest Information
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [adults, setAdults] = useState(1);
-  const [children, setChildren] = useState(0);
+  const [childrenCount, setChildrenCount] = useState(0);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+
+  // Anti-Bot Honeypot
   const [honeypot, setHoneypot] = useState('');
 
-  // Review & Payment
-  const [acceptedPolicy, setAcceptedPolicy] = useState(false);
-  const [bookingResponse, setBookingResponse] = useState<any>(null);
-  const [submitting, setSubmitting] = useState(false);
+  // Status & Checkout Handling
+  const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [bookingResponse, setBookingResponse] = useState<BookingResponseData | null>(null);
+  const [holdRemainingSeconds, setHoldRemainingSeconds] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // 1. Fetch live accommodations from backend with graceful timeout fallback
+  // Fetch Accommodations List from Backend
   useEffect(() => {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
+    let active = true;
+    const fetchAccommodations = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/accommodations`);
+        if (res.ok) {
+          const data = await res.json();
+          if (active && data.success && Array.isArray(data.data) && data.data.length > 0) {
+            const liveList = data.data as AccommodationItem[];
+            setAccommodations(liveList);
 
-    fetch(`${API_BASE}/accommodations`, { signal: controller.signal })
-      .then(res => res.json())
-      .then(data => {
-        if (data.success && Array.isArray(data.data) && data.data.length > 0) {
-          setAccommodations(data.data);
-        }
-      })
-      .catch(err => {
-        if (err.name !== 'AbortError') {
-          console.warn("Using baseline accommodations for booking:", err.message);
-        }
-      })
-      .finally(() => {
-        clearTimeout(timeoutId);
-        setLoadingAccommodations(false);
-      });
-
-    return () => {
-      controller.abort();
-      clearTimeout(timeoutId);
-    };
-  }, []);
-
-  // 2. Initialize from URL parameter (e.g. /book/:id) or query params
-  useEffect(() => {
-    if (accommodations.length === 0) return;
-
-    if (id) {
-      const lower = id.toLowerCase();
-      if (lower.includes('hall')) {
-        const hall = accommodations.find(a => a.type === 'HALL');
-        if (hall) setSelectedAccId(hall._id);
-      } else if (lower.includes('room1') || lower.includes('room 1')) {
-        const r1 = accommodations.find(a => a.name.toLowerCase().includes('room 1'));
-        if (r1) setSelectedAccId(r1._id);
-      } else if (lower.includes('room2') || lower.includes('room 2')) {
-        const r2 = accommodations.find(a => a.name.toLowerCase().includes('room 2'));
-        if (r2) setSelectedAccId(r2._id);
-      } else {
-        const match = accommodations.find(a => a._id === id);
-        if (match) setSelectedAccId(match._id);
-        else setSelectedAccId(accommodations[0]._id);
-      }
-    } else if (!selectedAccId && accommodations.length > 0) {
-      setSelectedAccId(accommodations[0]._id);
-    }
-  }, [id, accommodations, selectedAccId]);
-
-  // Prepopulate from URL search parameters if passed
-  useEffect(() => {
-    const qIn = searchParams.get('checkIn');
-    const qOut = searchParams.get('checkOut');
-    if (qIn) {
-      const inDate = new Date(qIn);
-      if (!isNaN(inDate.getTime())) {
-        // extract YYYY-MM-DD
-        const dStr = inDate.toISOString().slice(0, 10);
-        const hStr = String(inDate.getHours()).padStart(2, '0');
-        const mStr = inDate.getMinutes() < 30 ? '00' : '30';
-        setCheckInDate(dStr);
-        setCheckInTime(`${hStr}:${mStr}`);
-        if (qOut) {
-          const outDate = new Date(qOut);
-          if (!isNaN(outDate.getTime())) {
-            const diffHours = Math.round((outDate.getTime() - inDate.getTime()) / (1000 * 60 * 60));
-            if (diffHours >= 12) {
-              setDurationHours(diffHours);
-            }
+            setSelectedAccId((prevId) => {
+              const targetHint = id || searchParams.get('acc') || prevId;
+              const matched = resolveAccommodationByParam(liveList, targetHint);
+              return matched ? matched._id : liveList[0]._id;
+            });
           }
         }
+      } catch {
+        // Fallback to baseline inventory cleanly without displaying diagnostics
+      } finally {
+        if (active) setLoadingInitial(false);
       }
+    };
+    fetchAccommodations();
+    return () => {
+      active = false;
+    };
+  }, [id, searchParams]);
+
+  // Persist non-personal search filters into sessionStorage & query string for reload / Back navigation
+  useEffect(() => {
+    saveNonPersonalFilters({
+      checkInDate,
+      checkInTime,
+      durationHours,
+      accommodationType: accommodationFilter
+    });
+
+    const nextParams = new URLSearchParams();
+    if (checkInDate) nextParams.set('date', checkInDate);
+    if (checkInTime) nextParams.set('time', checkInTime);
+    if (durationHours && (durationHours !== 12 || checkInDate || checkInTime)) {
+      nextParams.set('duration', String(durationHours));
     }
-  }, [searchParams]);
+    if (accommodationFilter !== 'ALL') {
+      nextParams.set('type', accommodationFilter);
+    }
 
-  // Active accommodation object
-  const activeAccommodation = useMemo(() => {
-    return accommodations.find(a => a._id === selectedAccId) || null;
-  }, [accommodations, selectedAccId]);
+    const currentQs = searchParams.toString();
+    const nextQs = nextParams.toString();
+    if (currentQs !== nextQs) {
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [checkInDate, checkInTime, durationHours, accommodationFilter, searchParams, setSearchParams]);
 
-  // Filtered accommodations for selection view
+  // Sync URL param changes (e.g. Back button across /book/room-1 -> /book/hall)
+  const routeMatchedAcc = useMemo(() => {
+    if (!id || accommodations.length === 0) return null;
+    return resolveAccommodationByParam(accommodations, id);
+  }, [id, accommodations]);
+
+  useEffect(() => {
+    if (!routeMatchedAcc || routeMatchedAcc._id === selectedAccId) return;
+    const timer = window.setTimeout(() => {
+      setSelectedAccId(routeMatchedAcc._id);
+      setSelectedBedIds([]);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [routeMatchedAcc, selectedAccId]);
+
+  const activeAccommodation = useMemo(
+    () => accommodations.find((a) => a._id === selectedAccId) || accommodations[0] || null,
+    [accommodations, selectedAccId]
+  );
+
+  // Filtered accommodations based on user toggle
   const displayedAccommodations = useMemo(() => {
     if (accommodationFilter === 'ALL') return accommodations;
-    return accommodations.filter(a => a.type === accommodationFilter);
+    return accommodations.filter((a) => a.type === accommodationFilter);
   }, [accommodations, accommodationFilter]);
 
-  // Change or select accommodation with automatic validation adjustments
-  const handleSelectAccommodation = (accId: string) => {
-    setSelectedAccId(accId);
-    setErrorMessage(null);
-
-    const targetAcc = accommodations.find(a => a._id === accId);
-    if (!targetAcc) return;
-
-    if (targetAcc.type === 'HALL') {
-      // For shared hall, default to bed-1 if nothing selected
-      if (selectedBedIds.length === 0) {
-        setSelectedBedIds(['bed-1']);
-      }
-    } else {
-      // For private room, clear bed selection and enforce max 2 adults / max 2 children
-      setSelectedBedIds([]);
-      if (adults > 2) setAdults(2);
-      if (children > 2) setChildren(2);
-    }
-  };
-
-  // Real-time Bed list for Hall
+  // Individual Hall Beds mapped strictly by bedNumber & real MongoDB Bed._id
   const hallBeds = useMemo(() => {
-    if (!activeAccommodation || activeAccommodation.type !== 'HALL') return [];
-    if (liveAvailability && liveAvailability.hall) {
-      // Create bed numbers 1 to 5
-      const availableSet = new Set(liveAvailability.hall.availableBedIds);
-      return Array.from({ length: 5 }, (_, i) => {
-        const bedNum = i + 1;
-        const matchingId = liveAvailability.hall.availableBedIds[i] || `bed-id-${bedNum}`;
-        return {
-          id: matchingId,
-          bedNumber: bedNum,
-          pricePerDay: activeAccommodation.pricePerDay || 300,
-          available: availableSet.has(matchingId) || (liveAvailability.hall.available >= bedNum)
-        };
-      });
+    const liveHallAcc = liveAvailability?.accommodations?.find((a) => a.type === 'HALL');
+    if (liveHallAcc?.beds && liveHallAcc.beds.length > 0) {
+      return [...liveHallAcc.beds]
+        .sort((a, b) => a.bedNumber - b.bedNumber)
+        .map((bed) => ({
+          id: bed._id,
+          bedNumber: bed.bedNumber,
+          available: bed.available,
+          pricePerDay: bed.pricePerDay
+        }));
     }
-    return Array.from({ length: 5 }, (_, i) => ({
-      id: `bed-${i + 1}`,
-      bedNumber: i + 1,
-      pricePerDay: 300,
-      available: true
+
+    const availableIdSet = new Set(liveAvailability?.hall?.availableBedIds || []);
+    if (activeAccommodation?.type === 'HALL' && activeAccommodation.beds && activeAccommodation.beds.length > 0) {
+      return [...activeAccommodation.beds]
+        .sort((a, b) => a.bedNumber - b.bedNumber)
+        .map((bed) => ({
+          id: bed._id,
+          bedNumber: bed.bedNumber,
+          available: liveAvailability ? availableIdSet.has(bed._id) : true,
+          pricePerDay: bed.pricePerDay
+        }));
+    }
+
+    // Pre-fetch visual fallback before check-in slot is chosen
+    return [1, 2, 3, 4, 5].map((num) => ({
+      id: `bed-${num}`,
+      bedNumber: num,
+      available: true,
+      pricePerDay: 300
     }));
-  }, [activeAccommodation, liveAvailability]);
+  }, [liveAvailability, activeAccommodation]);
 
-  // Computed Check-in and Check-out ISO strings
-  const { checkInIso, checkOutIso, numberOfSlots } = useMemo(() => {
-    if (!checkInDate || !checkInTime) {
-      return { checkInIso: '', checkOutIso: '', numberOfSlots: 1 };
-    }
-    const inIso = toKolkataIsoString(checkInDate, checkInTime);
-    const inDate = new Date(inIso);
-    const outDate = new Date(inDate.getTime() + durationHours * 60 * 60 * 1000);
-    const outIso = outDate.toISOString();
-    const slots = Math.max(1, Math.ceil(durationHours / 12));
-    return { checkInIso: inIso, checkOutIso: outIso, numberOfSlots: slots };
-  }, [checkInDate, checkInTime, durationHours]);
-
-  // Pricing Calculation based on 12-hour billing slots
-  const pricing = useMemo(() => {
-    if (!activeAccommodation) return { baseAmount: 0, gstRate: 12, gstAmount: 0, totalAmount: 0 };
-    let base = 0;
-    if (activeAccommodation.type === 'PRIVATE_ROOM') {
-      base = activeAccommodation.pricePerDay * numberOfSlots;
-    } else {
-      const bedsCount = Math.max(1, selectedBedIds.length);
-      base = activeAccommodation.pricePerDay * bedsCount * numberOfSlots;
-    }
-    const gstRate = 12; // 12% standard GST
-    const gst = Math.round(((base * gstRate) / 100) * 100) / 100;
-    return {
-      baseAmount: base,
-      gstRate,
-      gstAmount: gst,
-      totalAmount: Math.round((base + gst) * 100) / 100
-    };
-  }, [activeAccommodation, numberOfSlots, selectedBedIds]);
-
-  // Bed selection toggle for Hall
-  const toggleBedSelection = (bedId: string) => {
-    setSelectedBedIds(prev => {
-      if (prev.includes(bedId)) {
-        return prev.filter(id => id !== bedId);
-      } else {
-        return [...prev, bedId];
+  // Keep selected beds valid if live availability updates and marks a chosen bed booked
+  const validSelectedBedIds = useMemo(() => {
+    if (!activeAccommodation || activeAccommodation.type !== 'HALL') return [];
+    const availableMap = new Map(hallBeds.map((b) => [b.id, b.available]));
+    return selectedBedIds.filter((bedId) => {
+      if (availableMap.has(bedId)) return availableMap.get(bedId);
+      // Map placeholder bed-N to live Bed._id if liveAvailability just arrived
+      if (bedId.startsWith('bed-')) {
+        const num = Number(bedId.replace('bed-', ''));
+        const matched = hallBeds.find((b) => b.bedNumber === num);
+        return matched ? matched.available : false;
       }
+      return false;
+    }).map((bedId) => {
+      if (bedId.startsWith('bed-')) {
+        const num = Number(bedId.replace('bed-', ''));
+        const matched = hallBeds.find((b) => b.bedNumber === num);
+        return matched ? matched.id : bedId;
+      }
+      return bedId;
+    });
+  }, [activeAccommodation, hallBeds, selectedBedIds]);
+
+  const handleSelectAccommodation = useCallback(
+    (accId: string) => {
+      setSelectedAccId(accId);
+      setSelectedBedIds([]);
+      setErrorMessage(null);
+      const target = accommodations.find((a) => a._id === accId);
+      if (target) {
+        const slug = getCanonicalAccommodationSlug(target);
+        const qs = buildFilterQueryString({
+          checkInDate,
+          checkInTime,
+          durationHours,
+          accommodationType: accommodationFilter
+        });
+        navigate(`/book/${slug}${qs}`, { replace: true });
+      }
+    },
+    [accommodations, checkInDate, checkInTime, durationHours, accommodationFilter, navigate]
+  );
+
+  // Hold Expiry Live Countdown Timer on Step 3
+  useEffect(() => {
+    if (step !== 3 || !bookingResponse?.holdExpiresAt) return;
+
+    const expiryMs = new Date(bookingResponse.holdExpiresAt).getTime();
+    if (isNaN(expiryMs)) return;
+
+    const updateTick = () => {
+      const diff = Math.max(0, Math.floor((expiryMs - Date.now()) / 1000));
+      setHoldRemainingSeconds(diff);
+    };
+
+    const initialTimer = window.setTimeout(updateTick, 0);
+    const interval = window.setInterval(updateTick, 1000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, [step, bookingResponse?.holdExpiresAt]);
+
+  // Guest Capacity Constraints Enforcement
+  const maxAdultsAllowed = activeAccommodation?.type === 'PRIVATE_ROOM' ? 2 : 5;
+  const maxChildrenAllowed = activeAccommodation?.type === 'PRIVATE_ROOM' ? 2 : 0;
+
+  const effectiveAdults =
+    activeAccommodation?.type === 'HALL'
+      ? Math.max(1, validSelectedBedIds.length)
+      : Math.min(adults, maxAdultsAllowed);
+  const effectiveChildren =
+    activeAccommodation?.type === 'HALL' ? 0 : Math.min(childrenCount, maxChildrenAllowed);
+
+  // Server-matched INR Calculation
+  const slotMultiplier = Math.ceil(durationHours / 12);
+  const isSaturday = useMemo(() => {
+    if (!checkInDate) return false;
+    return new Date(`${checkInDate}T12:00:00+05:30`).getUTCDay() === 6;
+  }, [checkInDate]);
+
+  const estimatedTotal = useMemo(() => {
+    if (!activeAccommodation) return 0;
+    const baseRate = activeAccommodation.pricePerDay;
+    if (activeAccommodation.type === 'PRIVATE_ROOM') {
+      return baseRate * slotMultiplier;
+    }
+    const bedCount = Math.max(1, validSelectedBedIds.length);
+    return baseRate * bedCount * slotMultiplier;
+  }, [activeAccommodation, slotMultiplier, validSelectedBedIds.length]);
+
+  const toggleBedSelection = (bedId: string) => {
+    setSelectedBedIds((prev) => {
+      const normalizedPrev = prev.map((existingId) => {
+        if (existingId.startsWith('bed-')) {
+          const num = Number(existingId.replace('bed-', ''));
+          const matched = hallBeds.find((b) => b.bedNumber === num);
+          return matched ? matched.id : existingId;
+        }
+        return existingId;
+      });
+      if (normalizedPrev.includes(bedId)) {
+        return normalizedPrev.filter((item) => item !== bedId);
+      }
+      if (normalizedPrev.length >= 5) return normalizedPrev;
+      return [...normalizedPrev, bedId];
     });
   };
 
-  // Determine if proceeding should be disabled
+  // Validate Availability for Active Selection
   const isSelectionUnavailable = useMemo(() => {
-    if (!liveAvailability) return false;
-    if (activeAccommodation?.type === 'PRIVATE_ROOM') {
-      return liveAvailability.privateRooms.available <= 0;
+    if (!liveAvailability || !activeAccommodation) return false;
+    if (activeAccommodation.type === 'PRIVATE_ROOM') {
+      return !liveAvailability.privateRooms.availableIds.includes(activeAccommodation._id);
     }
-    if (activeAccommodation?.type === 'HALL') {
-      return liveAvailability.hall.available <= 0;
+    if (activeAccommodation.type === 'HALL') {
+      return liveAvailability.hall.available === 0;
     }
-    return liveAvailability.allUnavailable;
+    return false;
   }, [liveAvailability, activeAccommodation]);
 
-  // Step 1: Proceed to Review
+  // Step 1 -> Step 2 (Review)
   const handleProceedToReview = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
     if (!checkInDate || !checkInTime) {
-      setErrorMessage("Please select both check-in date and check-in time.");
+      setErrorMessage('Please select both check-in date and check-in time in Asia/Kolkata.');
       return;
     }
-
-    if (!activeAccommodation) {
-      setErrorMessage("Please select an accommodation option.");
+    if (availabilityState.error) {
+      setErrorMessage('Live availability could not be verified. Please retry the availability check.');
       return;
     }
-
     if (isSelectionUnavailable) {
-      setErrorMessage("Sorry, no accommodation is available for your selected date and time. Please choose another date or time.");
+      setErrorMessage(
+        `${activeAccommodation?.name || 'Selected unit'} is already booked for this stay window. Please select another unit or stay window.`
+      );
       return;
     }
-
-    if (activeAccommodation.type === 'HALL' && selectedBedIds.length === 0) {
-      setErrorMessage("Please select at least one bed in the shared hall.");
+    if (activeAccommodation?.type === 'HALL' && validSelectedBedIds.length === 0) {
+      setErrorMessage('Please select at least 1 individual bed in the Devotee Community Hall.');
+      return;
+    }
+    if (activeAccommodation?.type === 'HALL' && validSelectedBedIds.some((bId) => !isMongoId(bId))) {
+      setErrorMessage('Please wait for live Hall bed IDs to finish loading before continuing.');
+      return;
+    }
+    if (!customerName.trim() || customerName.trim().length < 2) {
+      setErrorMessage('Please enter the primary guest full name.');
+      return;
+    }
+    const sanitizedPhone = phone.replace(/[^0-9]/g, '').slice(-10);
+    if (sanitizedPhone.length < 10) {
+      setErrorMessage('Please enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    if (!address.trim() || address.trim().length < 5) {
+      setErrorMessage('Please enter your city and home address (minimum 5 characters).');
       return;
     }
 
     setStep(2);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Step 2: Create Booking in Backend
-  const handleCreateBooking = async () => {
-    if (!acceptedPolicy) {
-      setErrorMessage("You must read and agree to the booking and no-cancellation policy to proceed.");
+  // Step 2 -> Step 3 (Create Atomic 15-min Hold Booking on Backend)
+  const handleCreateBooking = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!termsAccepted) {
+      setErrorMessage('Please accept the sanctuary booking policies and terms to proceed.');
+      return;
+    }
+    if (!activeAccommodation || !isMongoId(activeAccommodation._id)) {
+      setErrorMessage('Still syncing live room inventory from the server. Please try again in a moment.');
       return;
     }
 
-    setSubmitting(true);
+    setIsSubmittingBooking(true);
     setErrorMessage(null);
 
     try {
-      // Ensure valid bed IDs for hall
-      let resolvedBedIds = selectedBedIds;
-      if (activeAccommodation?.type === 'HALL') {
-        if (liveAvailability?.hall.availableBedIds && liveAvailability.hall.availableBedIds.length > 0) {
-          resolvedBedIds = liveAvailability.hall.availableBedIds.slice(0, Math.max(1, selectedBedIds.length));
-        }
-      }
+      const checkInIso = toKolkataIsoString(checkInDate, checkInTime);
+      const checkOutIso = new Date(
+        new Date(checkInIso).getTime() + durationHours * 60 * 60 * 1000
+      ).toISOString();
 
-      // If private room, automatically assign an available room ID if current selection is booked
-      let targetAccommodationId = activeAccommodation?._id;
-      if (activeAccommodation?.type === 'PRIVATE_ROOM' && liveAvailability?.privateRooms.availableIds.length) {
-        if (!liveAvailability.privateRooms.availableIds.includes(targetAccommodationId || '')) {
-          targetAccommodationId = liveAvailability.privateRooms.availableIds[0];
-        }
-      }
+      const sanitizedPhone = phone.replace(/[^0-9]/g, '').slice(-10);
 
-      const payload = {
-        customerName,
-        phone,
-        address,
+      const payload: Record<string, unknown> = {
+        customerName: customerName.trim(),
+        phone: sanitizedPhone,
+        address: address.trim(),
         checkIn: checkInIso,
         checkOut: checkOutIso,
-        adults,
-        children,
-        childrenAges: children > 0 ? Array(children).fill(8) : [],
-        accommodationType: activeAccommodation?.type,
-        accommodationId: targetAccommodationId,
-        bedIds: activeAccommodation?.type === 'HALL' ? resolvedBedIds : undefined,
+        adults: effectiveAdults,
+        children: effectiveChildren,
+        childrenAges: Array.from({ length: effectiveChildren }, () => 8),
+        accommodationType: activeAccommodation.type,
+        accommodationId: activeAccommodation._id,
         policyAccepted: true,
-        website_hp: honeypot || undefined
+        website_hp: honeypot
       };
+
+      if (activeAccommodation.type === 'HALL') {
+        payload.bedIds = validSelectedBedIds;
+      }
 
       const res = await fetch(`${API_BASE}/bookings`, {
         method: 'POST',
@@ -318,115 +472,268 @@ const Booking: React.FC = () => {
       });
 
       const data = await res.json();
-
-      if (data.success && data.data) {
-        setBookingResponse(data.data);
-        setStep(3);
-      } else {
-        setErrorMessage(data.message || "Failed to initialize booking. Please try another time slot.");
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Unable to reserve inventory hold. Please re-check availability.');
       }
-    } catch (err: any) {
-      setErrorMessage("An unexpected network error occurred while creating your reservation.");
+
+      const bookingData = data.data as BookingResponseData;
+      setBookingResponse(bookingData);
+
+      if (bookingData.bookingAccessToken && bookingData.bookingId) {
+        try {
+          window.sessionStorage.setItem(
+            `booking_token_${bookingData.bookingId}`,
+            bookingData.bookingAccessToken
+          );
+        } catch {
+          // Ignore storage error
+        }
+      }
+
+      setStep(3);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Server error creating booking hold.';
+      setErrorMessage(message);
     } finally {
-      setSubmitting(false);
+      setIsSubmittingBooking(false);
     }
   };
 
-  // Step 3: Initiate PhonePe Payment Gateway
-  const handlePaymentSubmit = async () => {
-    if (!bookingResponse?.bookingId) return;
-    setSubmitting(true);
+  // Step 3: Create Razorpay Order & Open Standard Checkout in Test Mode
+  const handleRazorpayCheckout = async () => {
+    if (!bookingResponse) return;
+
+    if (holdRemainingSeconds !== null && holdRemainingSeconds <= 0) {
+      setErrorMessage(
+        'Your 15-minute inventory hold has expired. Please start a fresh reservation for updated availability.'
+      );
+      return;
+    }
+
+    setIsProcessingPayment(true);
     setErrorMessage(null);
 
     try {
-      const res = await fetch(`${API_BASE}/payments/initiate`, {
+      const scriptLoaded = await loadRazorpayCheckoutScript();
+      if (!scriptLoaded || !window.Razorpay) {
+        throw new Error(
+          'Unable to load Razorpay Checkout script. Please check your connection or disable script blockers and retry.'
+        );
+      }
+
+      const orderRes = await fetch(`${API_BASE}/payments/razorpay/create-order`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Booking-Token': bookingResponse.bookingAccessToken || ''
+          ...(bookingResponse.bookingAccessToken
+            ? { 'X-Booking-Token': bookingResponse.bookingAccessToken }
+            : {})
         },
         body: JSON.stringify({
           bookingId: bookingResponse.bookingId,
           token: bookingResponse.bookingAccessToken
         })
       });
-      const data = await res.json();
 
-      if (data.success && data.url) {
-        if (bookingResponse.bookingAccessToken) {
-          sessionStorage.setItem(`booking_token_${bookingResponse.bookingId}`, bookingResponse.bookingAccessToken);
-        }
-        window.location.href = data.url;
-      } else {
-        setErrorMessage(data.message || "Payment initiation failed. Please select another slot if unavailable.");
+      const orderData = await orderRes.json();
+      if (!orderRes.ok || !orderData.success) {
+        throw new Error(orderData.message || 'Failed to create Razorpay order.');
       }
-    } catch (err) {
-      setErrorMessage("Failed to connect to PhonePe gateway.");
-    } finally {
-      setSubmitting(false);
+
+      const sanitizedPhone = phone.replace(/[^0-9]/g, '').slice(-10);
+
+      const options: Record<string, unknown> = {
+        key: orderData.keyId,
+        amount: orderData.amount,
+        currency: orderData.currency || 'INR',
+        name: 'Venkata Durga Rooms (VDR)',
+        description: `${activeAccommodation?.name || 'Temple Stay'} — ${bookingResponse.bookingId}`,
+        order_id: orderData.orderId,
+        prefill: {
+          name: customerName.trim(),
+          contact: sanitizedPhone ? `+91${sanitizedPhone}` : undefined
+        },
+        notes: {
+          bookingId: bookingResponse.bookingId,
+          mode: orderData.mode || 'TEST'
+        },
+        theme: {
+          color: '#49382B'
+        },
+        modal: {
+          ondismiss: () => {
+            setIsProcessingPayment(false);
+            setErrorMessage(
+              'Checkout window was closed before completing payment. Your inventory hold stays active until the countdown expires — you may retry payment or release the hold.'
+            );
+          }
+        },
+        handler: async (response: RazorpaySuccessResponse) => {
+          try {
+            const verifyRes = await fetch(`${API_BASE}/payments/razorpay/verify`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(bookingResponse.bookingAccessToken
+                  ? { 'X-Booking-Token': bookingResponse.bookingAccessToken }
+                  : {})
+              },
+              body: JSON.stringify({
+                bookingId: bookingResponse.bookingId,
+                token: bookingResponse.bookingAccessToken,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature
+              })
+            });
+
+            const verifyData = await verifyRes.json();
+            if (!verifyRes.ok && !verifyData.reconciliationRequired) {
+              throw new Error(verifyData.message || 'Payment verification failed on server.');
+            }
+
+            const tokenParam = bookingResponse.bookingAccessToken
+              ? `&token=${encodeURIComponent(bookingResponse.bookingAccessToken)}`
+              : '';
+            navigate(
+              `/payment/status?id=${encodeURIComponent(bookingResponse.bookingId)}${tokenParam}`
+            );
+          } catch (verifyErr: unknown) {
+            const msg =
+              verifyErr instanceof Error
+                ? verifyErr.message
+                : 'Unable to verify payment signature on server.';
+            setErrorMessage(msg);
+            setIsProcessingPayment(false);
+          }
+        }
+      };
+
+      const razorpay = new window.Razorpay(options);
+      razorpay.on('payment.failed', async (failedEvent: RazorpayFailedResponse) => {
+        try {
+          await fetch(`${API_BASE}/payments/razorpay/failed`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bookingId: bookingResponse.bookingId,
+              token: bookingResponse.bookingAccessToken,
+              code: failedEvent?.error?.code,
+              reason: failedEvent?.error?.description || failedEvent?.error?.reason || 'Payment failed',
+              releaseHold: false
+            })
+          });
+        } catch {
+          // Non-blocking diagnostic sync
+        }
+        setIsProcessingPayment(false);
+        setErrorMessage(
+          failedEvent?.error?.description ||
+            'Payment did not complete in Razorpay Checkout. You can retry with another method before your hold expires.'
+        );
+      });
+
+      razorpay.open();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to start Razorpay Checkout.';
+      setErrorMessage(msg);
+      setIsProcessingPayment(false);
     }
   };
 
-  // Test Mode Skip Payment
-  const handleMockPayment = async () => {
-    if (!bookingResponse?.bookingId) return;
-    setSubmitting(true);
+  // Explicit Guest Hold Release if guest decides to change stay before paying
+  const handleReleaseHold = async () => {
+    if (!bookingResponse) {
+      setStep(1);
+      return;
+    }
+
+    setIsProcessingPayment(true);
     try {
-      const res = await fetch(`${API_BASE}/bookings/${bookingResponse.bookingId}/payment`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Booking-Token': bookingResponse.bookingAccessToken || ''
-        },
+      await fetch(`${API_BASE}/payments/razorpay/failed`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          paymentReference: `TEST-UTR-${Date.now()}`,
-          token: bookingResponse.bookingAccessToken
+          bookingId: bookingResponse.bookingId,
+          token: bookingResponse.bookingAccessToken,
+          reason: 'Guest released hold during checkout',
+          releaseHold: true
         })
       });
-      const data = await res.json();
-      if (data.success) {
-        const tokenQuery = bookingResponse.bookingAccessToken ? `&token=${encodeURIComponent(bookingResponse.bookingAccessToken)}` : '';
-        navigate(`/status?id=${bookingResponse.bookingId}${tokenQuery}`);
-      } else {
-        setErrorMessage(data.message || "Mock payment failed.");
-      }
-    } catch (err) {
-      setErrorMessage("Error submitting test payment.");
+    } catch {
+      // Allow stepping back even if hold release call fails
     } finally {
-      setSubmitting(false);
+      setIsProcessingPayment(false);
+      setBookingResponse(null);
+      setHoldRemainingSeconds(null);
+      setErrorMessage(null);
+      setStep(1);
     }
   };
 
-  if (loadingAccommodations) {
-    return (
-      <div style={{ padding: '6rem 2rem', textAlign: 'center', color: 'var(--color-primary)' }}>
-        <h2>Loading temple accommodation options...</h2>
-      </div>
-    );
-  }
+  const formattedBookingTimeSummary = useMemo(() => {
+    if (!checkInDate || !checkInTime) return 'Not selected';
+    try {
+      const inIso = toKolkataIsoString(checkInDate, checkInTime);
+      const inDate = new Date(inIso);
+      const outDate = new Date(inDate.getTime() + durationHours * 60 * 60 * 1000);
+      const opt: Intl.DateTimeFormatOptions = {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      };
+      return `${inDate.toLocaleString('en-IN', opt)} → ${outDate.toLocaleString('en-IN', opt)} IST`;
+    } catch {
+      return `${checkInDate} ${checkInTime}`;
+    }
+  }, [checkInDate, checkInTime, durationHours]);
 
   return (
-    <section className="animate-fade-in" style={{ padding: '4rem 1.5rem 5rem', maxWidth: '860px', margin: '0 auto' }}>
-      {/* Editorial Page Header */}
-      <div style={{ textAlign: 'center', marginBottom: '2.75rem' }}>
-        <span className="editorial-eyebrow" style={{ display: 'inline-block', marginBottom: '0.5rem' }}>
-          Sanctuary Reservation &bull; 12-Hour Darshan Slots
+    <div style={{ padding: '7rem 1.5rem 5rem', maxWidth: '880px', margin: '0 auto' }}>
+      {/* Sanctuary Reservation Header */}
+      <div style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
+        <span
+          style={{
+            display: 'block',
+            fontSize: '0.78rem',
+            letterSpacing: '0.2em',
+            textTransform: 'uppercase',
+            color: 'var(--color-secondary)',
+            fontWeight: 600,
+            marginBottom: '0.6rem'
+          }}
+        >
+          Sri Venkateswara Swamy Sanctuary
         </span>
-        <h1 className="heading-serif" style={{ fontSize: 'clamp(2rem, 4vw, 2.75rem)', color: 'var(--color-primary)', margin: '0.25rem 0 0.5rem' }}>
-          Reserve Your Sacred Stay
+        <h1
+          style={{
+            fontFamily: 'Cormorant Garamond, serif',
+            fontSize: 'clamp(2.2rem, 4vw, 3rem)',
+            fontWeight: 500,
+            color: 'var(--color-primary)',
+            margin: '0 0 0.5rem 0',
+            lineHeight: 1.15
+          }}
+        >
+          Book Your Temple Stay
         </h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', maxWidth: '560px', margin: '0 auto', lineHeight: 1.6 }}>
-          Located just 200 metres from Sri Venkateswara Swamy Temple. Stays are structured in tailored 12-hour slots for prayer and peaceful rest.
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.98rem', maxWidth: '580px', margin: '0 auto' }}>
+          Select your Vadapalli room or shared hall bed, check-in slot in IST, and complete your reservation securely with Razorpay.
         </p>
       </div>
 
       {/* Editorial Progress Stepper */}
-      <div 
-        style={{ 
-          display: 'flex', 
-          justifyContent: 'center', 
-          alignItems: 'center', 
-          gap: 'clamp(0.75rem, 3vw, 2rem)', 
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          gap: 'clamp(0.75rem, 3vw, 2rem)',
           marginBottom: '2.5rem',
           borderBottom: '1px solid var(--border-color)',
           paddingBottom: '1.25rem',
@@ -435,12 +742,13 @@ const Booking: React.FC = () => {
         role="navigation"
         aria-label="Booking steps navigation"
       >
-        {/* Step 1: Stay & Details */}
         <button
           type="button"
           onClick={() => {
-            setErrorMessage(null);
-            setStep(1);
+            if (step === 2) {
+              setErrorMessage(null);
+              setStep(1);
+            }
           }}
           style={{
             display: 'flex',
@@ -452,47 +760,46 @@ const Booking: React.FC = () => {
             padding: '0.5rem 0.25rem',
             color: step >= 1 ? 'var(--color-primary)' : 'var(--text-muted)',
             fontWeight: step === 1 ? 600 : 500,
-            cursor: step > 1 ? 'pointer' : 'default',
+            cursor: step === 2 ? 'pointer' : 'default',
             transition: 'all 0.2s ease'
           }}
-          title={step > 1 ? "Click to go back and edit stay or devotee details" : "Current step: Stay & Details"}
         >
-          <span style={{ 
-            fontFamily: 'Cinzel, Georgia, serif', 
-            fontSize: '0.75rem', 
-            letterSpacing: '0.12em',
-            color: step === 1 ? 'var(--color-primary)' : 'var(--color-secondary)'
-          }}>
+          <span
+            style={{
+              fontFamily: 'Cinzel, Georgia, serif',
+              fontSize: '0.75rem',
+              letterSpacing: '0.12em',
+              color: step === 1 ? 'var(--color-primary)' : 'var(--color-secondary)'
+            }}
+          >
             01
           </span>
           <span style={{ fontSize: '0.82rem', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
             Stay &amp; Details
           </span>
-          {step > 1 && (
-            <span style={{ fontSize: '0.7rem', color: 'var(--color-secondary)', marginLeft: '0.2rem' }}>&bull; Edit</span>
+          {step === 2 && (
+            <span style={{ fontSize: '0.7rem', color: 'var(--color-secondary)', marginLeft: '0.2rem' }}>
+              • Edit
+            </span>
           )}
         </button>
 
         <span style={{ color: 'var(--border-color)', fontSize: '0.8rem', userSelect: 'none' }}>/</span>
 
-        {/* Step 2: Review */}
         <button
           type="button"
           onClick={() => {
-            if (step === 3) {
-              setErrorMessage(null);
-              setStep(2);
-            } else if (step === 1) {
+            if (step === 1) {
               if (!checkInDate || !checkInTime) {
-                setErrorMessage("Please select both check-in date and check-in time first.");
+                setErrorMessage('Please select both check-in date and check-in time first.');
                 return;
               }
               if (!activeAccommodation) {
-                setErrorMessage("Please select an accommodation option first.");
+                setErrorMessage('Please select an accommodation option first.');
                 return;
               }
-              if (activeAccommodation.type === 'HALL' && selectedBedIds.length === 0) {
-                setErrorMessage("Please select at least one bed in the shared hall.");
+              if (activeAccommodation.type === 'HALL' && validSelectedBedIds.length === 0) {
+                setErrorMessage('Please select at least one bed in the shared hall.');
                 return;
               }
               setErrorMessage(null);
@@ -509,30 +816,27 @@ const Booking: React.FC = () => {
             padding: '0.5rem 0.25rem',
             color: step >= 2 ? 'var(--color-primary)' : 'var(--text-muted)',
             fontWeight: step === 2 ? 600 : 500,
-            cursor: step === 3 || (step === 1 && Boolean(checkInDate && checkInTime && activeAccommodation)) ? 'pointer' : 'default',
+            cursor: step === 1 && Boolean(checkInDate && checkInTime && activeAccommodation) ? 'pointer' : 'default',
             transition: 'all 0.2s ease'
           }}
-          title={step === 3 ? "Click to go back and review booking details" : step === 1 ? "Click to proceed to Review" : "Current step: Review"}
         >
-          <span style={{ 
-            fontFamily: 'Cinzel, Georgia, serif', 
-            fontSize: '0.75rem', 
-            letterSpacing: '0.12em',
-            color: step === 2 ? 'var(--color-primary)' : 'var(--color-secondary)'
-          }}>
+          <span
+            style={{
+              fontFamily: 'Cinzel, Georgia, serif',
+              fontSize: '0.75rem',
+              letterSpacing: '0.12em',
+              color: step === 2 ? 'var(--color-primary)' : 'var(--color-secondary)'
+            }}
+          >
             02
           </span>
           <span style={{ fontSize: '0.82rem', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
             Review &amp; Terms
           </span>
-          {step === 3 && (
-            <span style={{ fontSize: '0.7rem', color: 'var(--color-secondary)', marginLeft: '0.2rem' }}>&bull; Review</span>
-          )}
         </button>
 
         <span style={{ color: 'var(--border-color)', fontSize: '0.8rem', userSelect: 'none' }}>/</span>
 
-        {/* Step 3: Payment */}
         <button
           type="button"
           onClick={() => {
@@ -555,29 +859,50 @@ const Booking: React.FC = () => {
             cursor: step < 3 && bookingResponse ? 'pointer' : 'default',
             transition: 'all 0.2s ease'
           }}
-          title={step === 3 ? "Current step: Payment" : bookingResponse ? "Return to active payment screen" : "Complete review to access payment"}
         >
-          <span style={{ 
-            fontFamily: 'Cinzel, Georgia, serif', 
-            fontSize: '0.75rem', 
-            letterSpacing: '0.12em',
-            color: step === 3 ? 'var(--color-primary)' : 'var(--color-secondary)'
-          }}>
+          <span
+            style={{
+              fontFamily: 'Cinzel, Georgia, serif',
+              fontSize: '0.75rem',
+              letterSpacing: '0.12em',
+              color: step === 3 ? 'var(--color-primary)' : 'var(--color-secondary)'
+            }}
+          >
             03
           </span>
           <span style={{ fontSize: '0.82rem', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-            Confirmation &amp; Payment
+            Payment Checkout
           </span>
         </button>
       </div>
 
       {errorMessage && (
-        <div style={{ marginBottom: '1.75rem', padding: '1rem 1.25rem', backgroundColor: '#FAF5F2', border: '1px solid #D97706', borderRadius: 'var(--radius-sm)', color: '#92400E', fontSize: '0.9rem', lineHeight: 1.5 }}>
+        <div
+          role="alert"
+          style={{
+            marginBottom: '1.75rem',
+            padding: '1rem 1.25rem',
+            backgroundColor: '#FAF5F2',
+            border: '1px solid #D97706',
+            borderRadius: 'var(--radius-sm)',
+            color: '#92400E',
+            fontSize: '0.9rem',
+            lineHeight: 1.5
+          }}
+        >
           {errorMessage}
         </div>
       )}
 
-      <div className="card" style={{ padding: '2.5rem 2.25rem', backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)' }}>
+      <div
+        className="card"
+        style={{
+          padding: 'clamp(1.5rem, 4vw, 2.5rem)',
+          backgroundColor: '#FFFFFF',
+          border: '1px solid var(--border-color)',
+          borderRadius: 'var(--radius-sm)'
+        }}
+      >
         {/* ==================================================== */}
         {/* STEP 1: DATE, TIME, INVENTORY & GUEST DETAILS */}
         {/* ==================================================== */}
@@ -585,13 +910,32 @@ const Booking: React.FC = () => {
           <form onSubmit={handleProceedToReview}>
             {/* 1. Accommodation Selection */}
             <div id="accommodation-section" style={{ marginBottom: '2.25rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-end',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                  marginBottom: '1rem'
+                }}
+              >
                 <div>
-                  <label htmlFor="acc-type-select" style={{ display: 'block', fontSize: '1.05rem', fontFamily: 'Cormorant Garamond, serif', fontWeight: 600, color: 'var(--color-primary)', margin: 0 }}>
+                  <label
+                    htmlFor="acc-type-select"
+                    style={{
+                      display: 'block',
+                      fontSize: '1.05rem',
+                      fontFamily: 'Cormorant Garamond, serif',
+                      fontWeight: 600,
+                      color: 'var(--color-primary)',
+                      margin: 0
+                    }}
+                  >
                     1. Select Accommodation Type
                   </label>
                   <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                    Choose between private suites (AC Deluxe) or individual shared hall beds.
+                    Choose between private AC suites (₹1,000 / 12h) or individual hall beds (₹300 / 12h).
                   </p>
                 </div>
 
@@ -610,8 +954,7 @@ const Booking: React.FC = () => {
                       border: `1px solid ${accommodationFilter === 'ALL' ? 'var(--color-primary)' : 'var(--border-color)'}`,
                       backgroundColor: accommodationFilter === 'ALL' ? 'var(--color-primary)' : '#FFFFFF',
                       color: accommodationFilter === 'ALL' ? '#FFFFFF' : 'var(--text-muted)',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease'
+                      cursor: 'pointer'
                     }}
                   >
                     All ({accommodations.length})
@@ -629,8 +972,7 @@ const Booking: React.FC = () => {
                       border: `1px solid ${accommodationFilter === 'PRIVATE_ROOM' ? 'var(--color-primary)' : 'var(--border-color)'}`,
                       backgroundColor: accommodationFilter === 'PRIVATE_ROOM' ? 'var(--color-primary)' : '#FFFFFF',
                       color: accommodationFilter === 'PRIVATE_ROOM' ? '#FFFFFF' : 'var(--text-muted)',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease'
+                      cursor: 'pointer'
                     }}
                   >
                     Private Rooms (₹1,000)
@@ -648,19 +990,37 @@ const Booking: React.FC = () => {
                       border: `1px solid ${accommodationFilter === 'HALL' ? 'var(--color-primary)' : 'var(--border-color)'}`,
                       backgroundColor: accommodationFilter === 'HALL' ? 'var(--color-primary)' : '#FFFFFF',
                       color: accommodationFilter === 'HALL' ? '#FFFFFF' : 'var(--text-muted)',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease'
+                      cursor: 'pointer'
                     }}
                   >
-                    Shared Hall Beds (₹300)
+                    Hall Beds (₹300)
                   </button>
                 </div>
               </div>
 
               {/* Direct Dropdown Option Field */}
-              <div style={{ marginBottom: '1.25rem', backgroundColor: 'var(--bg-sandstone-light)', padding: '0.85rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
-                <label htmlFor="acc-type-select" style={{ display: 'block', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600, color: 'var(--color-primary)', marginBottom: '0.4rem' }}>
-                  Quick Accommodation Selector
+              <div
+                style={{
+                  marginBottom: '1.25rem',
+                  backgroundColor: 'var(--bg-sandstone-light)',
+                  padding: '0.85rem 1rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-color)'
+                }}
+              >
+                <label
+                  htmlFor="acc-type-select"
+                  style={{
+                    display: 'block',
+                    fontSize: '0.78rem',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.08em',
+                    fontWeight: 600,
+                    color: 'var(--color-primary)',
+                    marginBottom: '0.4rem'
+                  }}
+                >
+                  Accommodation Selector
                 </label>
                 <select
                   id="acc-type-select"
@@ -678,41 +1038,60 @@ const Booking: React.FC = () => {
                     cursor: 'pointer'
                   }}
                 >
-                  {accommodations.map(acc => (
+                  {accommodations.map((acc) => (
                     <option key={acc._id} value={acc._id}>
-                      {acc.type === 'PRIVATE_ROOM' ? 'Private Room' : 'Shared Hall'} — {acc.name} (₹{acc.pricePerDay} / 12h)
+                      {acc.name} — {acc.type === 'PRIVATE_ROOM' ? 'Private AC Room' : 'Devotee Community Hall'} (₹{acc.pricePerDay} / 12h)
                     </option>
                   ))}
                 </select>
               </div>
 
-              {/* Interactive Accommodation Selection Cards */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
-                {displayedAccommodations.map(acc => {
+              {/* Interactive Accommodation Selection Cards (Accessible Radio Group) */}
+              <div
+                role="radiogroup"
+                aria-label="Choose Vadapalli accommodation unit"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+                  gap: '1rem'
+                }}
+              >
+                {displayedAccommodations.map((acc) => {
                   const isSelected = selectedAccId === acc._id;
                   const isPrivateRoom = acc.type === 'PRIVATE_ROOM';
 
-                  // Live availability status badge for this card
                   let availabilityStatus: { text: string; color: string; bg: string } = {
-                    text: 'Checking status...',
+                    text: 'Select date & time below to check',
                     color: 'var(--text-muted)',
                     bg: 'var(--bg-sandstone-light)'
                   };
 
-                  if (liveAvailability) {
-                    if (isPrivateRoom) {
-                      const isAvail = liveAvailability.privateRooms.availableIds.includes(acc._id);
-                      if (isAvail) {
-                        availabilityStatus = { text: 'Available for Selected Slot', color: '#15803D', bg: '#F0FDF4' };
+                  if (checkInDate && checkInTime) {
+                    if (availabilityState.loading || loadingInitial) {
+                      availabilityStatus = {
+                        text: 'Checking live availability...',
+                        color: 'var(--color-secondary)',
+                        bg: 'var(--bg-sandstone-light)'
+                      };
+                    } else if (availabilityState.error) {
+                      availabilityStatus = {
+                        text: 'Could not verify availability',
+                        color: '#B91C1C',
+                        bg: '#FEF2F2'
+                      };
+                    } else if (liveAvailability) {
+                      if (isPrivateRoom) {
+                        const isAvail = liveAvailability.privateRooms.availableIds.includes(acc._id);
+                        availabilityStatus = isAvail
+                          ? { text: 'Available for Stay Window', color: '#15803D', bg: '#F0FDF4' }
+                          : { text: 'Unavailable for Stay Window', color: '#B45309', bg: '#FFFBEB' };
                       } else {
-                        availabilityStatus = { text: 'Reserved for Selected Slot', color: '#B45309', bg: '#FFFBEB' };
-                      }
-                    } else {
-                      const availCount = liveAvailability.hall.available;
-                      if (availCount > 0) {
-                        availabilityStatus = { text: `${availCount} of 5 Beds Available`, color: '#15803D', bg: '#F0FDF4' };
-                      } else {
-                        availabilityStatus = { text: 'Hall Fully Booked', color: '#B45309', bg: '#FFFBEB' };
+                        const availCount = liveAvailability.hall.available;
+                        const totalCount = liveAvailability.hall.total || 5;
+                        availabilityStatus =
+                          availCount > 0
+                            ? { text: `${availCount} of ${totalCount} Beds Available`, color: '#15803D', bg: '#F0FDF4' }
+                            : { text: 'Hall Fully Booked', color: '#B45309', bg: '#FFFBEB' };
                       }
                     }
                   }
@@ -720,88 +1099,150 @@ const Booking: React.FC = () => {
                   return (
                     <div
                       key={acc._id}
+                      role="radio"
+                      aria-checked={isSelected}
+                      tabIndex={0}
                       onClick={() => handleSelectAccommodation(acc._id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSelectAccommodation(acc._id);
+                        }
+                      }}
                       style={{
                         padding: '1.25rem',
                         borderRadius: 'var(--radius-sm)',
-                        border: isSelected ? '1px solid var(--color-primary)' : '1px solid var(--border-color)',
+                        border: isSelected ? '2px solid var(--color-primary)' : '1px solid var(--border-color)',
                         backgroundColor: isSelected ? 'var(--bg-sandstone-light)' : '#FFFFFF',
                         cursor: 'pointer',
-                        transition: 'all 0.25s ease',
+                        transition: 'all 0.2s ease',
                         position: 'relative'
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          marginBottom: '0.5rem'
+                        }}
+                      >
                         <div>
-                          <h3 style={{ 
-                            fontFamily: 'Cormorant Garamond, serif', 
-                            fontSize: '1.2rem', 
-                            fontWeight: 600, 
-                            color: 'var(--color-primary)', 
-                            margin: 0 
-                          }}>
+                          <h3
+                            style={{
+                              fontFamily: 'Cormorant Garamond, serif',
+                              fontSize: '1.2rem',
+                              fontWeight: 600,
+                              color: 'var(--color-primary)',
+                              margin: 0
+                            }}
+                          >
                             {acc.name}
                           </h3>
-                          <span style={{
-                            fontSize: '0.72rem',
-                            letterSpacing: '0.08em',
-                            textTransform: 'uppercase',
-                            fontWeight: 600,
-                            color: 'var(--color-secondary)',
-                            display: 'inline-block',
-                            marginTop: '0.2rem'
-                          }}>
-                            {isPrivateRoom ? 'Private AC Suite' : 'Community Hall'}
+                          <span
+                            style={{
+                              fontSize: '0.72rem',
+                              letterSpacing: '0.08em',
+                              textTransform: 'uppercase',
+                              fontWeight: 600,
+                              color: 'var(--color-secondary)',
+                              display: 'inline-block',
+                              marginTop: '0.2rem'
+                            }}
+                          >
+                            {isPrivateRoom ? 'Private AC Suite' : 'Community Hall (5 Individual Beds)'}
                           </span>
                         </div>
 
                         <div style={{ textAlign: 'right' }}>
-                          <span style={{ fontFamily: 'Cinzel, Georgia, serif', fontWeight: 600, color: 'var(--color-primary)', fontSize: '1.15rem', display: 'block' }}>
+                          <span
+                            style={{
+                              fontFamily: 'Cinzel, Georgia, serif',
+                              fontWeight: 600,
+                              color: 'var(--color-primary)',
+                              fontSize: '1.15rem',
+                              display: 'block'
+                            }}
+                          >
                             ₹{acc.pricePerDay}
                           </span>
                           <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                            per 12-hour slot
+                            {isPrivateRoom ? 'per 12-hour slot' : 'per bed / 12h'}
                           </span>
                         </div>
                       </div>
 
-                      <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', margin: '0.5rem 0 0.85rem', lineHeight: 1.5 }}>
+                      <p
+                        style={{
+                          fontSize: '0.84rem',
+                          color: 'var(--text-muted)',
+                          margin: '0.5rem 0 0.85rem',
+                          lineHeight: 1.5
+                        }}
+                      >
                         {acc.description}
                       </p>
 
-                      {/* Feature Tags */}
                       <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginBottom: '0.85rem' }}>
-                        <span style={{ fontSize: '0.72rem', backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)', color: 'var(--text-main)', padding: '0.2rem 0.5rem', borderRadius: 'var(--radius-sm)' }}>
-                          {isPrivateRoom ? 'Attached Western Bath' : 'Shared Bath & Toilets'}
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            backgroundColor: '#FFFFFF',
+                            border: '1px solid var(--border-color)',
+                            color: 'var(--text-main)',
+                            padding: '0.2rem 0.5rem',
+                            borderRadius: 'var(--radius-sm)'
+                          }}
+                        >
+                          {acc.bathroomType || (isPrivateRoom ? 'Attached Western' : 'Shared Bath')}
                         </span>
-                        <span style={{ fontSize: '0.72rem', backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)', color: 'var(--text-main)', padding: '0.2rem 0.5rem', borderRadius: 'var(--radius-sm)' }}>
-                          {isPrivateRoom ? 'Max 2 Adults + 2 Kids' : 'Up to 5 Individual Devotees'}
-                        </span>
-                        <span style={{ fontSize: '0.72rem', backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)', color: 'var(--text-main)', padding: '0.2rem 0.5rem', borderRadius: 'var(--radius-sm)' }}>
-                          {isPrivateRoom ? 'Air Conditioned' : 'Ceiling Fans & Natural Air'}
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            backgroundColor: '#FFFFFF',
+                            border: '1px solid var(--border-color)',
+                            color: 'var(--text-main)',
+                            padding: '0.2rem 0.5rem',
+                            borderRadius: 'var(--radius-sm)'
+                          }}
+                        >
+                          {isPrivateRoom ? 'Max 2 Adults + 2 Kids' : 'Individual Single Bed'}
                         </span>
                       </div>
 
-                      {/* Footer with Select indicator and Live Availability */}
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-color)', paddingTop: '0.65rem' }}>
-                        <span style={{
-                          fontSize: '0.72rem',
-                          fontWeight: 600,
-                          padding: '0.2rem 0.5rem',
-                          borderRadius: 'var(--radius-sm)',
-                          color: availabilityStatus.color,
-                          backgroundColor: availabilityStatus.bg
-                        }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          borderTop: '1px solid var(--border-color)',
+                          paddingTop: '0.65rem',
+                          gap: '0.5rem',
+                          flexWrap: 'wrap'
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            padding: '0.2rem 0.5rem',
+                            borderRadius: 'var(--radius-sm)',
+                            color: availabilityStatus.color,
+                            backgroundColor: availabilityStatus.bg
+                          }}
+                        >
                           {availabilityStatus.text}
                         </span>
 
-                        <span style={{
-                          fontSize: '0.78rem',
-                          letterSpacing: '0.05em',
-                          textTransform: 'uppercase',
-                          fontWeight: 600,
-                          color: isSelected ? 'var(--color-primary)' : 'var(--text-muted)'
-                        }}>
+                        <span
+                          style={{
+                            fontSize: '0.78rem',
+                            letterSpacing: '0.05em',
+                            textTransform: 'uppercase',
+                            fontWeight: 600,
+                            color: isSelected ? 'var(--color-primary)' : 'var(--text-muted)'
+                          }}
+                        >
                           {isSelected ? '✓ Selected' : 'Select'}
                         </span>
                       </div>
@@ -813,7 +1254,16 @@ const Booking: React.FC = () => {
 
             {/* 2. Date, Time & Live Availability Component */}
             <div style={{ marginBottom: '2.25rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.75rem' }}>
-              <label style={{ display: 'block', fontSize: '1.05rem', fontFamily: 'Cormorant Garamond, serif', fontWeight: 600, color: 'var(--color-primary)', marginBottom: '1rem' }}>
+              <label
+                style={{
+                  display: 'block',
+                  fontSize: '1.05rem',
+                  fontFamily: 'Cormorant Garamond, serif',
+                  fontWeight: 600,
+                  color: 'var(--color-primary)',
+                  marginBottom: '1rem'
+                }}
+              >
                 2. Select Stay Date &amp; Time (Asia/Kolkata)
               </label>
 
@@ -826,37 +1276,68 @@ const Booking: React.FC = () => {
                 onDurationHoursChange={setDurationHours}
                 accommodationTypeFilter={activeAccommodation?.type}
                 onAvailabilityChange={setLiveAvailability}
+                onAvailabilityStateChange={setAvailabilityState}
               />
             </div>
 
-            {/* Hall Bed Selection (if Hall is active) */}
+            {/* Hall Bed Selection (individual bed accounting) */}
             {activeAccommodation?.type === 'HALL' && (
-              <div style={{ marginBottom: '2.25rem', padding: '1.25rem', backgroundColor: 'var(--bg-sandstone-light)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600, color: 'var(--color-primary)', marginBottom: '0.5rem' }}>
-                  Select Hall Bed(s) to Reserve ({selectedBedIds.length} of 5 selected)
+              <div
+                style={{
+                  marginBottom: '2.25rem',
+                  padding: '1.25rem',
+                  backgroundColor: 'var(--bg-sandstone-light)',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-color)'
+                }}
+              >
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '0.85rem',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.08em',
+                    fontWeight: 600,
+                    color: 'var(--color-primary)',
+                    marginBottom: '0.35rem'
+                  }}
+                >
+                  Select Hall Bed(s) to Reserve ({validSelectedBedIds.length} selected)
                 </label>
-                <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
-                  {hallBeds.map((bed, idx) => {
-                    const isSelected = selectedBedIds.includes(bed.id);
+                <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  Each bed is checked individually across your entire stay in Asia/Kolkata.
+                </p>
+                <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                  {hallBeds.map((bed) => {
+                    const isSelected = validSelectedBedIds.includes(bed.id);
                     return (
                       <button
-                        key={bed.id || idx}
+                        key={bed.id}
                         type="button"
                         disabled={!bed.available}
+                        aria-pressed={isSelected}
                         onClick={() => toggleBedSelection(bed.id)}
                         style={{
                           padding: '0.5rem 1rem',
                           borderRadius: 'var(--radius-sm)',
                           border: `1px solid ${!bed.available ? 'var(--border-color)' : isSelected ? 'var(--color-primary)' : 'var(--border-color)'}`,
-                          backgroundColor: !bed.available ? '#E2E8F0' : isSelected ? 'var(--color-primary)' : '#FFFFFF',
-                          color: !bed.available ? 'var(--text-muted)' : isSelected ? '#FFFFFF' : 'var(--text-main)',
+                          backgroundColor: !bed.available
+                            ? '#E2E8F0'
+                            : isSelected
+                              ? 'var(--color-primary)'
+                              : '#FFFFFF',
+                          color: !bed.available
+                            ? 'var(--text-muted)'
+                            : isSelected
+                              ? '#FFFFFF'
+                              : 'var(--text-main)',
                           fontWeight: 500,
                           fontSize: '0.85rem',
                           cursor: !bed.available ? 'not-allowed' : 'pointer',
                           transition: 'all 0.2s ease'
                         }}
                       >
-                        Bed #{bed.bedNumber} {!bed.available ? '(Booked)' : isSelected ? '✓' : ''}
+                        Bed #{bed.bedNumber} {!bed.available ? '(Booked)' : isSelected ? '✓ Selected' : ''}
                       </button>
                     );
                   })}
@@ -866,7 +1347,16 @@ const Booking: React.FC = () => {
 
             {/* 3. Guest Information */}
             <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1.75rem', marginBottom: '2rem' }}>
-              <label style={{ display: 'block', fontSize: '1.05rem', fontFamily: 'Cormorant Garamond, serif', fontWeight: 600, color: 'var(--color-primary)', marginBottom: '1rem' }}>
+              <label
+                style={{
+                  display: 'block',
+                  fontSize: '1.05rem',
+                  fontFamily: 'Cormorant Garamond, serif',
+                  fontWeight: 600,
+                  color: 'var(--color-primary)',
+                  marginBottom: '1rem'
+                }}
+              >
                 3. Devotee Details
               </label>
 
@@ -878,231 +1368,372 @@ const Booking: React.FC = () => {
                   id="website_hp"
                   name="website_hp"
                   value={honeypot}
-                  onChange={e => setHoneypot(e.target.value)}
+                  onChange={(e) => setHoneypot(e.target.value)}
                   tabIndex={-1}
                   autoComplete="off"
                 />
               </div>
 
               <div style={{ marginBottom: '1.25rem' }}>
-                <label style={{ display: 'block', fontSize: '0.82rem', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>
+                <label
+                  htmlFor="guest-full-name"
+                  style={{
+                    display: 'block',
+                    fontSize: '0.82rem',
+                    letterSpacing: '0.04em',
+                    textTransform: 'uppercase',
+                    fontWeight: 600,
+                    color: 'var(--text-main)',
+                    marginBottom: '0.4rem'
+                  }}
+                >
                   Full Name <span style={{ color: 'var(--color-secondary)' }}>*</span>
                 </label>
                 <input
+                  id="guest-full-name"
                   type="text"
                   className="input-field"
                   required
                   placeholder="Primary guest / devotee name"
                   value={customerName}
-                  onChange={e => setCustomerName(e.target.value)}
+                  onChange={(e) => setCustomerName(e.target.value)}
                 />
               </div>
 
-              <div style={{ marginBottom: '1.25rem' }}>
-                <label style={{ display: 'block', fontSize: '0.82rem', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>
-                  Mobile Number (For booking confirmation &amp; check-in) <span style={{ color: 'var(--color-secondary)' }}>*</span>
-                </label>
-                <input
-                  type="tel"
-                  className="input-field"
-                  pattern="[0-9]{10}"
-                  required
-                  placeholder="10-digit Indian mobile number"
-                  value={phone}
-                  onChange={e => setPhone(e.target.value)}
-                />
-              </div>
-
-              <div style={{ marginBottom: '1.25rem' }}>
-                <label style={{ display: 'block', fontSize: '0.82rem', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>
-                  Address / Native City <span style={{ color: 'var(--color-secondary)' }}>*</span>
-                </label>
-                <input
-                  type="text"
-                  className="input-field"
-                  required
-                  placeholder="City, State (e.g., Hyderabad, Telangana)"
-                  value={address}
-                  onChange={e => setAddress(e.target.value)}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                  gap: '1.25rem',
+                  marginBottom: '1.25rem'
+                }}
+              >
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>
-                    Adults {activeAccommodation?.type === 'PRIVATE_ROOM' ? '(Max 2 per room)' : ''}
+                  <label
+                    htmlFor="guest-phone"
+                    style={{
+                      display: 'block',
+                      fontSize: '0.82rem',
+                      letterSpacing: '0.04em',
+                      textTransform: 'uppercase',
+                      fontWeight: 600,
+                      color: 'var(--text-main)',
+                      marginBottom: '0.4rem'
+                    }}
+                  >
+                    Mobile Number <span style={{ color: 'var(--color-secondary)' }}>*</span>
                   </label>
                   <input
-                    type="number"
-                    min="1"
-                    max={activeAccommodation?.type === 'PRIVATE_ROOM' ? 2 : 10}
+                    id="guest-phone"
+                    type="tel"
                     className="input-field"
                     required
-                    value={adults}
-                    onChange={e => setAdults(parseInt(e.target.value, 10) || 1)}
+                    placeholder="10-digit mobile number"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.4rem' }}>
-                    Children (Under 15) {activeAccommodation?.type === 'PRIVATE_ROOM' ? '(Max 2)' : ''}
+                  <label
+                    htmlFor="guest-address"
+                    style={{
+                      display: 'block',
+                      fontSize: '0.82rem',
+                      letterSpacing: '0.04em',
+                      textTransform: 'uppercase',
+                      fontWeight: 600,
+                      color: 'var(--text-main)',
+                      marginBottom: '0.4rem'
+                    }}
+                  >
+                    City &amp; Address <span style={{ color: 'var(--color-secondary)' }}>*</span>
                   </label>
                   <input
-                    type="number"
-                    min="0"
-                    max={activeAccommodation?.type === 'PRIVATE_ROOM' ? 2 : 10}
+                    id="guest-address"
+                    type="text"
                     className="input-field"
                     required
-                    value={children}
-                    onChange={e => setChildren(parseInt(e.target.value, 10) || 0)}
+                    minLength={5}
+                    placeholder="City / town & residential address"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
                   />
                 </div>
               </div>
+
+              {/* Guests Count strictly matched to unit limits */}
+              {activeAccommodation?.type === 'PRIVATE_ROOM' && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem', marginBottom: '1.25rem' }}>
+                  <div>
+                    <label
+                      htmlFor="guest-adults"
+                      style={{
+                        display: 'block',
+                        fontSize: '0.82rem',
+                        letterSpacing: '0.04em',
+                        textTransform: 'uppercase',
+                        fontWeight: 600,
+                        color: 'var(--text-main)',
+                        marginBottom: '0.4rem'
+                      }}
+                    >
+                      Adults (Max {maxAdultsAllowed})
+                    </label>
+                    <select
+                      id="guest-adults"
+                      className="input-field"
+                      value={effectiveAdults}
+                      onChange={(e) => setAdults(Number(e.target.value))}
+                    >
+                      <option value={1}>1 Adult</option>
+                      <option value={2}>2 Adults</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="guest-children"
+                      style={{
+                        display: 'block',
+                        fontSize: '0.82rem',
+                        letterSpacing: '0.04em',
+                        textTransform: 'uppercase',
+                        fontWeight: 600,
+                        color: 'var(--text-main)',
+                        marginBottom: '0.4rem'
+                      }}
+                    >
+                      Children Under 12 (Max {maxChildrenAllowed})
+                    </label>
+                    <select
+                      id="guest-children"
+                      className="input-field"
+                      value={effectiveChildren}
+                      onChange={(e) => setChildrenCount(Number(e.target.value))}
+                    >
+                      <option value={0}>0 Children</option>
+                      <option value={1}>1 Child</option>
+                      <option value={2}>2 Children</option>
+                    </select>
+                  </div>
+                </div>
+              )}
             </div>
+
+            {/* Pricing Preview Summary Bar */}
+            {activeAccommodation && (
+              <div
+                style={{
+                  backgroundColor: 'var(--bg-sandstone-light)',
+                  padding: '1.25rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-color)',
+                  marginBottom: '1.75rem',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '1rem'
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)' }}>
+                    Estimated Tariff ({durationHours}h Stay • {slotMultiplier} Slot{slotMultiplier > 1 ? 's' : ''})
+                  </div>
+                  <div style={{ fontSize: '0.85rem', color: 'var(--color-primary)', marginTop: '0.2rem' }}>
+                    {activeAccommodation.name}
+                    {activeAccommodation.type === 'HALL'
+                      ? ` • ${Math.max(1, validSelectedBedIds.length)} Bed(s)`
+                      : ` • ${effectiveAdults} Adults, ${effectiveChildren} Kids`}
+                  </div>
+                  {isSaturday && (
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        color: '#92400E',
+                        backgroundColor: '#FEF3C7',
+                        padding: '0.15rem 0.45rem',
+                        borderRadius: 'var(--radius-sm)',
+                        display: 'inline-block',
+                        marginTop: '0.35rem',
+                        fontWeight: 600
+                      }}
+                    >
+                      Saturday Rush Day — Standard Temple Tariff Preserved (₹{activeAccommodation.pricePerDay}/slot)
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontFamily: 'Cinzel, Georgia, serif', fontSize: '1.75rem', fontWeight: 600, color: 'var(--color-primary)' }}>
+                  ₹{estimatedTotal.toLocaleString('en-IN')}
+                </div>
+              </div>
+            )}
 
             <button
               type="submit"
-              disabled={isSelectionUnavailable || !checkInDate || !checkInTime}
-              className="btn btn-primary"
+              disabled={isSelectionUnavailable || availabilityState.loading}
+              className="btn-primary"
               style={{
                 width: '100%',
-                padding: '0.95rem',
+                padding: '1rem',
                 fontSize: '0.92rem',
-                letterSpacing: '0.08em',
-                textTransform: 'uppercase',
-                opacity: isSelectionUnavailable || !checkInDate || !checkInTime ? 0.6 : 1,
-                cursor: isSelectionUnavailable || !checkInDate || !checkInTime ? 'not-allowed' : 'pointer'
+                letterSpacing: '0.1em',
+                opacity: isSelectionUnavailable || availabilityState.loading ? 0.55 : 1,
+                cursor: isSelectionUnavailable || availabilityState.loading ? 'not-allowed' : 'pointer'
               }}
             >
-              {isSelectionUnavailable ? 'Slot Unavailable &bull; Choose Another Time' : 'Review Stay &amp; Terms &rarr;'}
+              {availabilityState.loading
+                ? 'Checking Live Availability...'
+                : isSelectionUnavailable
+                  ? 'Slot Unavailable • Choose Another Time'
+                  : 'Review Stay & Terms →'}
             </button>
           </form>
         )}
 
         {/* ==================================================== */}
-        {/* STEP 2: REVIEW & PRICING */}
+        {/* STEP 2: REVIEW SUMMARY & SANCTUARY POLICIES */}
         {/* ==================================================== */}
-        {step === 2 && (
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <div>
-                <span className="editorial-eyebrow" style={{ display: 'block', marginBottom: '0.25rem' }}>Verification</span>
-                <h2 style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '1.6rem', color: 'var(--color-primary)', margin: 0 }}>
-                  Booking Summary &amp; Policies
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setErrorMessage(null);
-                  setStep(1);
-                }}
-                className="btn btn-secondary"
+        {step === 2 && activeAccommodation && (
+          <form onSubmit={handleCreateBooking}>
+            <h2
+              style={{
+                fontFamily: 'Cormorant Garamond, serif',
+                fontSize: '1.6rem',
+                color: 'var(--color-primary)',
+                marginTop: 0,
+                marginBottom: '1.5rem'
+              }}
+            >
+              Review Your Stay Details
+            </h2>
+
+            <div
+              style={{
+                backgroundColor: 'var(--bg-sandstone-light)',
+                padding: '1.5rem',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--border-color)',
+                marginBottom: '1.75rem'
+              }}
+            >
+              <div
                 style={{
-                  padding: '0.45rem 0.9rem',
-                  fontSize: '0.78rem',
-                  letterSpacing: '0.05em',
-                  textTransform: 'uppercase'
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  marginBottom: '0.75rem',
+                  fontSize: '0.92rem',
+                  gap: '1rem',
+                  flexWrap: 'wrap'
                 }}
               >
-                &larr; Edit Details
-              </button>
-            </div>
-
-            {/* Summary Details */}
-            <div style={{ backgroundColor: 'var(--bg-sandstone-light)', padding: '1.5rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', fontSize: '0.88rem' }}>
-                <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', backgroundColor: '#FFFFFF', padding: '0.85rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
-                  <div>
-                    <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--color-secondary)', display: 'block', fontWeight: 600 }}>Selected Accommodation</span>
-                    <span style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '1.15rem', fontWeight: 600, color: 'var(--color-primary)' }}>
-                      {activeAccommodation?.name} ({activeAccommodation?.type === 'PRIVATE_ROOM' ? 'Private AC Room' : 'Shared Hall Bed Booking'})
-                    </span>
-                    {activeAccommodation?.type === 'HALL' && selectedBedIds.length > 0 && (
-                      <span style={{ marginLeft: '0.5rem', color: 'var(--color-secondary)', fontWeight: 600 }}>
-                        [{selectedBedIds.length} Bed{selectedBedIds.length > 1 ? 's' : ''}]
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMessage(null);
-                      setStep(1);
-                      setTimeout(() => {
-                        const el = document.getElementById('accommodation-section');
-                        if (el) el.scrollIntoView({ behavior: 'smooth' });
-                      }, 50);
-                    }}
-                    style={{
-                      background: 'none',
-                      border: '1px solid var(--border-color)',
-                      color: 'var(--color-primary)',
-                      fontWeight: 600,
-                      fontSize: '0.75rem',
-                      letterSpacing: '0.05em',
-                      textTransform: 'uppercase',
-                      padding: '0.4rem 0.75rem',
-                      borderRadius: 'var(--radius-sm)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    Change Unit
-                  </button>
-                </div>
-                <div>
-                  <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', textTransform: 'uppercase' }}>Duration</span>
-                  <strong>{durationHours} Hours</strong> ({numberOfSlots} slot{numberOfSlots > 1 ? 's' : ''})
-                </div>
-                <div>
-                  <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', textTransform: 'uppercase' }}>Check-in</span>
-                  <strong>{formatKolkataDate(checkInIso)}, {formatKolkataTime(checkInIso)}</strong>
-                </div>
-                <div>
-                  <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', textTransform: 'uppercase' }}>Check-out</span>
-                  <strong>{formatKolkataDate(checkOutIso)}, {formatKolkataTime(checkOutIso)}</strong>
-                </div>
-                <div>
-                  <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', textTransform: 'uppercase' }}>Devotee</span>
-                  <strong>{customerName}</strong> ({phone})
-                </div>
-                <div>
-                  <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem', textTransform: 'uppercase' }}>Guests</span>
-                  <strong>{adults} Adult{adults > 1 ? 's' : ''} {children > 0 ? `, ${children} Children` : ''}</strong>
-                </div>
+                <span style={{ color: 'var(--text-muted)' }}>Accommodation:</span>
+                <span style={{ fontWeight: 600, color: 'var(--color-primary)' }}>
+                  {activeAccommodation.name}
+                  {activeAccommodation.type === 'HALL' ? ` (${validSelectedBedIds.length} Bed(s))` : ''}
+                </span>
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  marginBottom: '0.75rem',
+                  fontSize: '0.92rem',
+                  gap: '1rem',
+                  flexWrap: 'wrap'
+                }}
+              >
+                <span style={{ color: 'var(--text-muted)' }}>Check-In → Check-Out:</span>
+                <span style={{ fontWeight: 600 }}>{formattedBookingTimeSummary}</span>
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  marginBottom: '0.75rem',
+                  fontSize: '0.92rem',
+                  gap: '1rem',
+                  flexWrap: 'wrap'
+                }}
+              >
+                <span style={{ color: 'var(--text-muted)' }}>Devotee Name &amp; Contact:</span>
+                <span style={{ fontWeight: 600 }}>
+                  {customerName} • +91 {phone.replace(/[^0-9]/g, '').slice(-10)}
+                </span>
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  marginBottom: '0.75rem',
+                  fontSize: '0.92rem',
+                  gap: '1rem',
+                  flexWrap: 'wrap'
+                }}
+              >
+                <span style={{ color: 'var(--text-muted)' }}>Guests Count:</span>
+                <span style={{ fontWeight: 600 }}>
+                  {effectiveAdults} Adult(s){effectiveChildren > 0 ? `, ${effectiveChildren} Child(ren)` : ''}
+                </span>
+              </div>
+              <div
+                style={{
+                  borderTop: '1px solid var(--border-color)',
+                  paddingTop: '1rem',
+                  marginTop: '1rem',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center'
+                }}
+              >
+                <span style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--color-primary)' }}>
+                  Server-Verified Amount (INR)
+                </span>
+                <span
+                  style={{
+                    fontFamily: 'Cinzel, Georgia, serif',
+                    fontSize: '1.6rem',
+                    fontWeight: 600,
+                    color: 'var(--color-primary)'
+                  }}
+                >
+                  ₹{estimatedTotal.toLocaleString('en-IN')}
+                </span>
               </div>
             </div>
 
-            {/* Price Breakdown */}
-            <div style={{ backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)', padding: '1.5rem', borderRadius: 'var(--radius-sm)', marginBottom: '1.5rem' }}>
-              <span className="editorial-eyebrow" style={{ display: 'block', marginBottom: '0.75rem' }}>Tariff Schedule</span>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.9rem' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Room Rent ({numberOfSlots} &times; 12h slot{activeAccommodation?.type === 'HALL' ? ` &times; ${selectedBedIds.length} bed(s)` : ''}):</span>
-                <span style={{ fontWeight: 500 }}>₹{pricing.baseAmount.toFixed(2)}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.9rem' }}>
-                <span style={{ color: 'var(--text-muted)' }}>GST (12% standard):</span>
-                <span style={{ fontWeight: 500 }}>₹{pricing.gstAmount.toFixed(2)}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border-color)', paddingTop: '0.85rem', marginTop: '0.5rem' }}>
-                <span style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '1.25rem', color: 'var(--color-primary)' }}>Total Tariff</span>
-                <span style={{ fontFamily: 'Cinzel, Georgia, serif', fontSize: '1.35rem', fontWeight: 600, color: 'var(--color-primary)' }}>₹{pricing.totalAmount.toFixed(2)}</span>
-              </div>
-            </div>
+            {/* Sanctuary Policies & Cancellation Alignment */}
+            <div
+              style={{
+                backgroundColor: '#FFFBEB',
+                padding: '1.25rem',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid #FDE68A',
+                marginBottom: '1.75rem'
+              }}
+            >
+              <h4 style={{ margin: '0 0 0.6rem', fontSize: '0.88rem', color: '#92400E', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                Important Temple Sanctuary Terms
+              </h4>
+              <ul style={{ margin: '0 0 1rem', paddingLeft: '1.25rem', fontSize: '0.84rem', color: '#78350F', lineHeight: 1.6 }}>
+                <li>A 15-minute temporary inventory hold is locked once you proceed to Razorpay Checkout.</li>
+                <li>Valid original Government Photo ID (Aadhaar / Voter ID / Passport) is required at check-in.</li>
+                <li>Payments remain awaiting owner review until the caretaker approves your check-in.</li>
+                <li>Pre-confirmation stays may be cancelled with a refund review; once owner-confirmed, stays cannot be cancelled, transferred, or refunded.</li>
+                <li>Alcohol, smoking, non-vegetarian food, and pets are strictly prohibited inside sanctuary grounds.</li>
+              </ul>
 
-            {/* Policy Notice */}
-            <div style={{ marginBottom: '1.5rem', padding: '1.25rem', backgroundColor: 'var(--bg-sandstone-light)', borderLeft: '3px solid var(--color-secondary)', borderRadius: 'var(--radius-sm)', fontSize: '0.86rem', color: 'var(--text-main)', lineHeight: 1.6 }}>
-              <strong style={{ color: 'var(--color-primary)' }}>Sanctuary Guidelines &amp; No-Cancellation Policy:</strong> Accommodation is exclusively intended for devotees visiting Sri Venkateswara Swamy Temple. Due to limited inventory (2 suites and 5 hall beds), reservations are strictly non-cancellable and non-transferable once confirmed.
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem', cursor: 'pointer', fontSize: '0.88rem', color: '#78350F', fontWeight: 500 }}>
+                <input
+                  type="checkbox"
+                  checked={termsAccepted}
+                  onChange={(e) => setTermsAccepted(e.target.checked)}
+                  style={{ marginTop: '0.2rem', cursor: 'pointer' }}
+                />
+                <span>
+                  I accept the sanctuary stay rules, cancellation policy, and owner confirmation process.
+                </span>
+              </label>
             </div>
-
-            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', marginBottom: '2rem', cursor: 'pointer', fontSize: '0.88rem', lineHeight: 1.5 }}>
-              <input
-                type="checkbox"
-                checked={acceptedPolicy}
-                onChange={e => setAcceptedPolicy(e.target.checked)}
-                style={{ marginTop: '0.2rem', accentColor: 'var(--color-primary)' }}
-              />
-              <span>I confirm that all guest details are accurate and agree to the booking guidelines and strict no-cancellation policy.</span>
-            </label>
 
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
               <button
@@ -1111,217 +1742,190 @@ const Booking: React.FC = () => {
                   setErrorMessage(null);
                   setStep(1);
                 }}
-                className="btn btn-secondary"
-                style={{ flex: '1 1 180px', padding: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', textTransform: 'uppercase', letterSpacing: '0.05em', fontSize: '0.82rem' }}
+                style={{
+                  flex: '1 1 180px',
+                  padding: '0.9rem 1.25rem',
+                  backgroundColor: 'transparent',
+                  border: '1px solid var(--border-color)',
+                  color: 'var(--text-main)',
+                  borderRadius: 'var(--radius-sm)',
+                  cursor: 'pointer',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.08em'
+                }}
               >
-                &larr; Edit Stay
+                ← Back &amp; Edit Details
               </button>
               <button
-                type="button"
-                onClick={handleCreateBooking}
-                disabled={!acceptedPolicy || submitting}
-                className="btn btn-primary"
-                style={{ flex: '2 1 240px', padding: '0.9rem', opacity: !acceptedPolicy || submitting ? 0.6 : 1, textTransform: 'uppercase', letterSpacing: '0.08em', fontSize: '0.85rem' }}
+                type="submit"
+                disabled={isSubmittingBooking || !termsAccepted}
+                className="btn-primary"
+                style={{
+                  flex: '2 1 260px',
+                  padding: '0.95rem 1.5rem',
+                  fontSize: '0.9rem',
+                  letterSpacing: '0.1em',
+                  opacity: isSubmittingBooking || !termsAccepted ? 0.6 : 1,
+                  cursor: isSubmittingBooking || !termsAccepted ? 'not-allowed' : 'pointer'
+                }}
               >
-                {submitting ? 'Reserving...' : 'Proceed to PhonePe Payment &rarr;'}
+                {isSubmittingBooking
+                  ? 'Reserving Atomic Hold...'
+                  : 'Lock Hold & Proceed to Razorpay →'}
               </button>
+            </div>
+          </form>
+        )}
+
+        {/* ==================================================== */}
+        {/* STEP 3: RAZORPAY STANDARD CHECKOUT (TEST MODE) */}
+        {/* ==================================================== */}
+        {step === 3 && bookingResponse && (
+          <div style={{ textAlign: 'center', padding: '1rem 0' }}>
+            <div
+              style={{
+                display: 'inline-block',
+                padding: '0.35rem 0.9rem',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: '#EFF6FF',
+                border: '1px solid #BFDBFE',
+                color: '#1E40AF',
+                fontSize: '0.75rem',
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                textTransform: 'uppercase',
+                marginBottom: '1rem'
+              }}
+            >
+              Razorpay Test Mode Active • 15-Minute Hold Locked
+            </div>
+
+            <h2
+              style={{
+                fontFamily: 'Cormorant Garamond, serif',
+                fontSize: '1.85rem',
+                color: 'var(--color-primary)',
+                margin: '0 0 0.5rem'
+              }}
+            >
+              Complete Payment to Secure Hold
+            </h2>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem', maxWidth: '540px', margin: '0 auto 1.5rem' }}>
+              Your stay window is temporarily held under reference <strong>{bookingResponse.bookingId}</strong>. Complete checkout within the hold countdown below.
+            </p>
+
+            {/* Hold Expiry Countdown & Amount Card */}
+            <div
+              style={{
+                backgroundColor: 'var(--bg-sandstone-light)',
+                padding: '1.5rem',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--border-color)',
+                maxWidth: '460px',
+                margin: '0 auto 1.75rem',
+                textAlign: 'left'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem', fontSize: '0.9rem' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Booking Reference:</span>
+                <span style={{ fontWeight: 700, fontFamily: 'monospace', color: 'var(--color-primary)' }}>
+                  {bookingResponse.bookingId}
+                </span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem', fontSize: '0.9rem' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Hold Time Remaining:</span>
+                <span
+                  style={{
+                    fontWeight: 700,
+                    fontFamily: 'monospace',
+                    color: holdRemainingSeconds !== null && holdRemainingSeconds <= 120 ? '#B91C1C' : '#15803D'
+                  }}
+                >
+                  {holdRemainingSeconds !== null ? formatCountdown(holdRemainingSeconds) : '15:00'}
+                </span>
+              </div>
+              <div
+                style={{
+                  borderTop: '1px solid var(--border-color)',
+                  paddingTop: '0.75rem',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center'
+                }}
+              >
+                <span style={{ fontWeight: 600, color: 'var(--color-primary)' }}>Payable Amount</span>
+                <span
+                  style={{
+                    fontFamily: 'Cinzel, Georgia, serif',
+                    fontSize: '1.65rem',
+                    fontWeight: 600,
+                    color: 'var(--color-primary)'
+                  }}
+                >
+                  ₹{bookingResponse.totalAmount.toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
+
+            <div style={{ maxWidth: '460px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <button
+                type="button"
+                onClick={handleRazorpayCheckout}
+                disabled={isProcessingPayment || (holdRemainingSeconds !== null && holdRemainingSeconds <= 0)}
+                className="btn-primary"
+                style={{
+                  width: '100%',
+                  padding: '1.05rem',
+                  fontSize: '0.95rem',
+                  letterSpacing: '0.08em',
+                  opacity: isProcessingPayment || (holdRemainingSeconds !== null && holdRemainingSeconds <= 0) ? 0.6 : 1,
+                  cursor:
+                    isProcessingPayment || (holdRemainingSeconds !== null && holdRemainingSeconds <= 0)
+                      ? 'not-allowed'
+                      : 'pointer'
+                }}
+              >
+                {isProcessingPayment
+                  ? 'Awaiting Razorpay Checkout...'
+                  : `Pay ₹${bookingResponse.totalAmount.toLocaleString('en-IN')} with Razorpay`}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleReleaseHold}
+                disabled={isProcessingPayment}
+                style={{
+                  width: '100%',
+                  padding: '0.75rem',
+                  backgroundColor: 'transparent',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-sm)',
+                  color: 'var(--text-muted)',
+                  fontSize: '0.82rem',
+                  cursor: isProcessingPayment ? 'not-allowed' : 'pointer'
+                }}
+              >
+                Release Hold &amp; Change Dates or Room
+              </button>
+
+              <p style={{ margin: '0.5rem 0 0', fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                Need assistance?{' '}
+                <a href={`tel:${SITE_PHONE_TEL}`} style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
+                  Call for directions ({SITE_PHONE_DISPLAY})
+                </a>{' '}
+                or{' '}
+                <Link to="/status" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
+                  check reservation status
+                </Link>
+                .
+              </p>
             </div>
           </div>
         )}
-
-        {/* ==================================================== */}
-        {/* STEP 3: PAYMENT GATEWAY */}
-        {/* ==================================================== */}
-        {step === 3 && (
-          bookingResponse ? (
-            <div>
-              {/* Top Back & Edit Navigation */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', paddingBottom: '0.85rem', borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap', gap: '0.5rem' }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorMessage(null);
-                    setStep(2);
-                  }}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--color-primary)',
-                    fontWeight: 500,
-                    fontSize: '0.82rem',
-                    letterSpacing: '0.04em',
-                    textTransform: 'uppercase',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.35rem'
-                  }}
-                >
-                  &larr; Back to Review
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorMessage(null);
-                    setStep(1);
-                  }}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--text-muted)',
-                    fontWeight: 500,
-                    fontSize: '0.82rem',
-                    letterSpacing: '0.04em',
-                    textTransform: 'uppercase',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.35rem'
-                  }}
-                >
-                  Edit Details (Step 01)
-                </button>
-              </div>
-
-              <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-                <span className="editorial-eyebrow" style={{ display: 'block', marginBottom: '0.4rem' }}>Official Gateway</span>
-                <h2 style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '1.8rem', color: 'var(--color-primary)', margin: '0.2rem 0' }}>
-                  Complete Payment via PhonePe
-                </h2>
-                <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-                  Booking Identifier: <strong style={{ color: 'var(--text-main)', letterSpacing: '0.05em' }}>{bookingResponse.bookingId}</strong>
-                </div>
-                <div style={{ marginTop: '0.75rem', display: 'inline-block', backgroundColor: 'var(--bg-sandstone-light)', border: '1px solid var(--border-color)', padding: '0.35rem 0.85rem', borderRadius: 'var(--radius-sm)', fontSize: '0.82rem', color: 'var(--color-primary)' }}>
-                  {activeAccommodation?.name} &bull; {activeAccommodation?.type === 'HALL' && selectedBedIds.length > 0 ? `${selectedBedIds.length} Bed(s)` : 'Private Suite'}
-                </div>
-              </div>
-
-              {/* Payment Section - Clear Room Rent + GST Breakdown */}
-              {(() => {
-                const payableBase = bookingResponse?.baseAmount ?? pricing.baseAmount;
-                const payableGstRate = bookingResponse?.gstRate ?? pricing.gstRate ?? 12;
-                const payableGst = bookingResponse?.gstAmount ?? (Math.round(((payableBase * payableGstRate) / 100) * 100) / 100);
-                const payableTotal = bookingResponse?.totalAmount ?? (payableBase + payableGst);
-
-                return (
-                  <div style={{ backgroundColor: 'var(--bg-sandstone-light)', padding: '1.75rem', borderRadius: 'var(--radius-sm)', marginBottom: '2rem', border: '1px solid var(--border-color)' }}>
-                    <div style={{ textAlign: 'center', marginBottom: '1.5rem', paddingBottom: '1.25rem', borderBottom: '1px solid var(--border-color)' }}>
-                      <span className="editorial-eyebrow" style={{ display: 'block', marginBottom: '0.25rem' }}>
-                        Total Amount Payable
-                      </span>
-                      <div style={{ fontFamily: 'Cinzel, Georgia, serif', fontSize: '2.5rem', fontWeight: 600, color: 'var(--color-primary)', margin: '0.25rem 0' }}>
-                        ₹{payableTotal.toFixed(2)}
-                      </div>
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                        Inclusive of Room Rent and {payableGstRate}% standard GST
-                      </div>
-                    </div>
-
-                    {/* Breakdown */}
-                    <div style={{ backgroundColor: '#FFFFFF', borderRadius: 'var(--radius-sm)', padding: '1.25rem', border: '1px solid var(--border-color)' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.88rem' }}>
-                        <span style={{ color: 'var(--text-main)' }}>
-                          Room Rent ({numberOfSlots} &times; 12h slot{activeAccommodation?.type === 'HALL' ? ` &times; ${selectedBedIds.length} bed(s)` : ''}):
-                        </span>
-                        <span style={{ fontWeight: 500 }}>₹{payableBase.toFixed(2)}</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.88rem' }}>
-                        <span style={{ color: 'var(--text-main)' }}>
-                          GST ({payableGstRate}%):
-                        </span>
-                        <span style={{ fontWeight: 500 }}>₹{payableGst.toFixed(2)}</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem', marginTop: '0.5rem', fontSize: '1.05rem', fontWeight: 600 }}>
-                        <span style={{ color: 'var(--color-primary)' }}>Total Tariff:</span>
-                        <span style={{ fontFamily: 'Cinzel, Georgia, serif', color: 'var(--color-primary)' }}>₹{payableTotal.toFixed(2)}</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                <button
-                  type="button"
-                  onClick={handlePaymentSubmit}
-                  disabled={submitting}
-                  className="btn btn-primary"
-                  style={{ width: '100%', padding: '1rem', fontSize: '0.95rem', letterSpacing: '0.06em', textTransform: 'uppercase', backgroundColor: '#5F259F', borderColor: '#5F259F' }}
-                >
-                  {submitting ? 'Connecting...' : 'Pay with PhonePe Secure Gateway'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleMockPayment}
-                  disabled={submitting}
-                  className="btn btn-secondary"
-                  style={{ width: '100%', padding: '0.75rem', fontSize: '0.8rem', letterSpacing: '0.04em', textTransform: 'uppercase' }}
-                >
-                  Dev / Test Mode: Simulate Instant Confirmation
-                </button>
-              </div>
-
-              {/* Bottom Edit & Back Options */}
-              <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1.5rem', marginTop: '2rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.85rem' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMessage(null);
-                      setStep(2);
-                    }}
-                    className="btn btn-secondary"
-                    style={{
-                      padding: '0.75rem 1rem',
-                      fontSize: '0.82rem',
-                      letterSpacing: '0.04em',
-                      textTransform: 'uppercase'
-                    }}
-                  >
-                    &larr; Back to Review
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMessage(null);
-                      setStep(1);
-                    }}
-                    className="btn btn-secondary"
-                    style={{
-                      padding: '0.75rem 1rem',
-                      fontSize: '0.82rem',
-                      letterSpacing: '0.04em',
-                      textTransform: 'uppercase'
-                    }}
-                  >
-                    Edit Stay Details
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>
-              <h3 style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '1.5rem', color: 'var(--color-primary)', marginBottom: '0.5rem' }}>No Active Booking Session</h3>
-              <p style={{ color: 'var(--text-muted)', marginBottom: '1.5rem', fontSize: '0.92rem' }}>
-                Please select your dates and devotee details first to proceed to payment.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setErrorMessage(null);
-                  setStep(1);
-                }}
-                className="btn btn-primary"
-                style={{ padding: '0.75rem 1.5rem', textTransform: 'uppercase', letterSpacing: '0.05em', fontSize: '0.82rem' }}
-              >
-                Go to Step 01: Stay &amp; Details
-              </button>
-            </div>
-          )
-        )}
       </div>
-    </section>
+    </div>
   );
 };
 

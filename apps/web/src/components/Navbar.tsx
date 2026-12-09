@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/authContextStore';
 import OwnerLoginModal from './OwnerLoginModal';
 
 interface NavbarProps {
@@ -11,6 +11,16 @@ const Navbar: React.FC<NavbarProps> = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const { isAuthenticated, isDashboardActive, setIsDashboardActive, logout } = useAuth();
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   return (
     <>
@@ -47,35 +57,48 @@ const Navbar: React.FC<NavbarProps> = () => {
           >
             <div
               style={{
-                width: '36px',
-                height: '36px',
+                width: '40px',
+                height: '40px',
                 border: '1px solid var(--border-gold)',
+                borderRadius: '6px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: 'var(--color-primary)',
-                backgroundColor: '#FAF8F5'
+                backgroundColor: '#49382B',
+                flexShrink: 0
               }}
             >
-              {/* Minimal Line-Art Sanctuary Motif */}
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 3L3 9v12h18V9l-9-6z"></path>
-                <path d="M9 21V12h6v9"></path>
+              {/* Custom VDR Temple Crest Monogram */}
+              <svg width="32" height="32" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                <path d="M32 9L45 19H19L32 9Z" fill="#A58A5C" />
+                <text
+                  x="32"
+                  y="41"
+                  textAnchor="middle"
+                  fontFamily="Georgia, serif"
+                  fontSize="17"
+                  fontWeight="700"
+                  letterSpacing="1"
+                  fill="#F7F4ED"
+                >
+                  VDR
+                </text>
+                <path d="M16 49H48" stroke="#A58A5C" strokeWidth="1.5" strokeLinecap="round" />
               </svg>
             </div>
             <div>
               <div
                 style={{
                   fontFamily: 'var(--font-display)',
-                  fontSize: '0.98rem',
+                  fontSize: '0.96rem',
                   fontWeight: 600,
-                  letterSpacing: '0.14em',
+                  letterSpacing: '0.1em',
                   textTransform: 'uppercase',
                   color: 'var(--color-primary)',
                   lineHeight: 1.15
                 }}
               >
-                Vadapalli Sanctuary
+                Venkata Durga Rooms
               </div>
               <div
                 style={{
@@ -119,8 +142,8 @@ const Navbar: React.FC<NavbarProps> = () => {
             >
               Accommodations
             </Link>
-            <a
-              href="#facilities"
+            <Link
+              to="/#facilities"
               style={{
                 color: 'var(--text-muted)',
                 fontSize: '0.8rem',
@@ -131,9 +154,9 @@ const Navbar: React.FC<NavbarProps> = () => {
               }}
             >
               Pilgrim Comfort
-            </a>
-            <a
-              href="#location"
+            </Link>
+            <Link
+              to="/#location"
               style={{
                 color: 'var(--text-muted)',
                 fontSize: '0.8rem',
@@ -144,7 +167,20 @@ const Navbar: React.FC<NavbarProps> = () => {
               }}
             >
               Location
-            </a>
+            </Link>
+            <Link
+              to="/contact"
+              style={{
+                color: 'var(--text-muted)',
+                fontSize: '0.8rem',
+                letterSpacing: '0.12em',
+                textTransform: 'uppercase',
+                fontWeight: 500,
+                transition: 'color var(--transition-fast)'
+              }}
+            >
+              Contact
+            </Link>
             <Link
               to="/status"
               style={{
@@ -260,7 +296,10 @@ const Navbar: React.FC<NavbarProps> = () => {
               Reserve
             </Link>
             <button
+              type="button"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              aria-expanded={isMobileMenuOpen}
+              aria-label="Toggle navigation menu"
               style={{
                 background: 'none',
                 border: '1px solid var(--border-color)',
@@ -272,7 +311,6 @@ const Navbar: React.FC<NavbarProps> = () => {
                 alignItems: 'center',
                 justifyContent: 'center'
               }}
-              aria-label="Toggle navigation menu"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
                 {isMobileMenuOpen ? (
@@ -333,8 +371,8 @@ const Navbar: React.FC<NavbarProps> = () => {
             >
               Accommodations
             </Link>
-            <a
-              href="#facilities"
+            <Link
+              to="/#facilities"
               onClick={() => setIsMobileMenuOpen(false)}
               style={{
                 color: 'var(--text-main)',
@@ -346,9 +384,9 @@ const Navbar: React.FC<NavbarProps> = () => {
               }}
             >
               Pilgrim Comfort
-            </a>
-            <a
-              href="#location"
+            </Link>
+            <Link
+              to="/#location"
               onClick={() => setIsMobileMenuOpen(false)}
               style={{
                 color: 'var(--text-main)',
@@ -359,8 +397,22 @@ const Navbar: React.FC<NavbarProps> = () => {
                 padding: '0.35rem 0'
               }}
             >
-              Temple Location
-            </a>
+              Location
+            </Link>
+            <Link
+              to="/contact"
+              onClick={() => setIsMobileMenuOpen(false)}
+              style={{
+                color: 'var(--text-main)',
+                fontSize: '0.85rem',
+                letterSpacing: '0.12em',
+                textTransform: 'uppercase',
+                fontWeight: 500,
+                padding: '0.35rem 0'
+              }}
+            >
+              Contact & Directions
+            </Link>
             <Link
               to="/status"
               onClick={() => setIsMobileMenuOpen(false)}

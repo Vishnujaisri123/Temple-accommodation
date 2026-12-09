@@ -26,8 +26,14 @@ export type SecurityEventType =
   | 'PAYMENT_UNEXPECTED_TRANSACTION_ID'
   | 'PAYMENT_STATUS_API_VERIFICATION_FAILED'
   | 'PAYMENT_CHECKOUT_URL_UNTRUSTED'
+  | 'PAYMENT_FAILED'
+  | 'PAYMENT_HOLD_EXPIRED'
+  | 'PAYMENT_LATE_CONFLICT_RECONCILIATION'
   | 'PAYMENT_SETTINGS_CHANGED'
-  | 'PAYMENT_SETTINGS_UNAUTHORIZED_ATTEMPT';
+  | 'PAYMENT_SETTINGS_UNAUTHORIZED_ATTEMPT'
+  | 'AUTH_MFA_ENABLED'
+  | 'AUTH_MFA_DISABLED'
+  | 'AUTH_MFA_FAILED';
 
 export interface SecurityEventMetadata {
   ip?: string;
@@ -53,7 +59,7 @@ export const sanitizeForLogging = (obj: any): any => {
     return obj.map(sanitizeForLogging);
   }
 
-  const sensitiveKeys = [
+  const sensitiveSecretKeys = [
     'password',
     'passwordhash',
     'token',
@@ -65,18 +71,37 @@ export const sanitizeForLogging = (obj: any): any => {
     'auth_token',
     'phonepe_salt_key',
     'saltkey',
+    'razorpay_key_secret',
+    'razorpay_webhook_secret',
+    'x-razorpay-signature',
+    'razorpay_signature',
     'x-verify',
     'checksum',
     'creditcard',
     'cvv',
-    'utrreference'
+    'utrreference',
+    'mfasecret',
+    'mfabackupcodes',
+    'totpcode'
+  ];
+
+  const sensitivePiiKeys = [
+    'customername',
+    'phone',
+    'mobile',
+    'mobilenumber',
+    'address',
+    'email',
+    'guestname'
   ];
 
   const sanitized: Record<string, any> = {};
   for (const [key, value] of Object.entries(obj)) {
     const lowerKey = key.toLowerCase();
-    if (sensitiveKeys.some(s => lowerKey.includes(s))) {
+    if (sensitiveSecretKeys.some(s => lowerKey.includes(s))) {
       sanitized[key] = '[REDACTED_SECRET]';
+    } else if (sensitivePiiKeys.some(p => lowerKey === p || lowerKey.includes(p))) {
+      sanitized[key] = '[REDACTED_PII]';
     } else if (typeof value === 'object' && value !== null) {
       sanitized[key] = sanitizeForLogging(value);
     } else {

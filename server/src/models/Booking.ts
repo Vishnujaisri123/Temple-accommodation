@@ -17,11 +17,26 @@ export interface IBooking extends Document {
   gstRate: number;
   gstAmount: number;
   totalAmount: number;
-  paymentStatus: 'PENDING' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED';
+  expectedAmountPaise: number;
+  currency: string;
+  holdExpiresAt?: Date;
+  paymentProvider?: 'RAZORPAY' | 'PHONEPE' | 'MANUAL';
+  paymentStatus: 'PENDING' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'FAILED';
   paymentReference?: string;
   merchantTransactionId?: string;
   phonepeTransactionId?: string;
-  bookingStatus: 'PENDING_PAYMENT' | 'PAYMENT_SUBMITTED' | 'CONFIRMATION_PENDING' | 'CONFIRMED' | 'COMPLETED' | 'REJECTED';
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  bookingStatus:
+    | 'PENDING_PAYMENT'
+    | 'PAYMENT_SUBMITTED'
+    | 'CONFIRMATION_PENDING'
+    | 'CONFIRMED'
+    | 'COMPLETED'
+    | 'REJECTED'
+    | 'RECONCILIATION_REQUIRED';
+  reconciliationStatus?: 'NONE' | 'NEEDS_RECONCILIATION' | 'RESOLVED_REASSIGNED' | 'RESOLVED_REFUND_NEEDED';
+  reconciliationNotes?: string;
   policyAccepted: boolean;
   policyAcceptedAt?: Date;
   paymentSubmittedAt?: Date;
@@ -48,11 +63,35 @@ const bookingSchema = new Schema({
   gstRate: { type: Number, default: 0 },
   gstAmount: { type: Number, default: 0 },
   totalAmount: { type: Number, required: true },
-  paymentStatus: { type: String, enum: ['PENDING', 'SUBMITTED', 'VERIFIED', 'REJECTED'], default: 'PENDING' },
+  expectedAmountPaise: { type: Number },
+  currency: { type: String, default: 'INR' },
+  holdExpiresAt: { type: Date, index: true },
+  paymentProvider: { type: String, enum: ['RAZORPAY', 'PHONEPE', 'MANUAL'], default: 'RAZORPAY' },
+  paymentStatus: { type: String, enum: ['PENDING', 'SUBMITTED', 'VERIFIED', 'REJECTED', 'FAILED'], default: 'PENDING' },
   paymentReference: { type: String },
   merchantTransactionId: { type: String, sparse: true, index: true },
   phonepeTransactionId: { type: String, sparse: true, index: true },
-  bookingStatus: { type: String, enum: ['PENDING_PAYMENT', 'PAYMENT_SUBMITTED', 'CONFIRMATION_PENDING', 'CONFIRMED', 'COMPLETED', 'REJECTED'], default: 'PENDING_PAYMENT' },
+  razorpayOrderId: { type: String, sparse: true, index: true },
+  razorpayPaymentId: { type: String, sparse: true, index: true },
+  bookingStatus: {
+    type: String,
+    enum: [
+      'PENDING_PAYMENT',
+      'PAYMENT_SUBMITTED',
+      'CONFIRMATION_PENDING',
+      'CONFIRMED',
+      'COMPLETED',
+      'REJECTED',
+      'RECONCILIATION_REQUIRED'
+    ],
+    default: 'PENDING_PAYMENT'
+  },
+  reconciliationStatus: {
+    type: String,
+    enum: ['NONE', 'NEEDS_RECONCILIATION', 'RESOLVED_REASSIGNED', 'RESOLVED_REFUND_NEEDED'],
+    default: 'NONE'
+  },
+  reconciliationNotes: { type: String },
   policyAccepted: { type: Boolean, required: true },
   policyAcceptedAt: { type: Date },
   paymentSubmittedAt: { type: Date },

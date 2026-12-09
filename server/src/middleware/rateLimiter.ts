@@ -168,4 +168,14 @@ export const paymentInitiationRateLimiter = createRateLimiter({
   message: 'Too many payment requests from this IP address. Please wait before attempting again.'
 });
 
+/**
+ * 10. Status Lookup Rate Limiter: Max 15 attempts per 5 minutes per IP.
+ * Protects reservation lookup endpoints against booking ID and phone enumeration.
+ */
+export const statusLookupRateLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000, // 5 minutes
+  maxRequests: 15,
+  message: 'Too many reservation status lookups from this IP address. Please wait 5 minutes before trying again.'
+});
+
 

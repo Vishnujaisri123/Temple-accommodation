@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   getKolkataTodayString,
   getAvailableTimeSlots,
@@ -8,6 +8,7 @@ import {
 } from '../../utils/dateTime';
 import type { TimeSlot } from '../../utils/dateTime';
 import { API_BASE } from '../../utils/api';
+import type { AccommodationItem } from '../../data/accommodations';
 
 export interface AvailabilityData {
   selectedCheckIn: string;
@@ -31,6 +32,7 @@ export interface AvailabilityData {
   };
   hasAvailability: boolean;
   allUnavailable: boolean;
+  accommodations?: AccommodationItem[];
 }
 
 interface DateTimeAvailabilitySelectorProps {
@@ -42,6 +44,7 @@ interface DateTimeAvailabilitySelectorProps {
   onDurationHoursChange: (hours: number) => void;
   accommodationTypeFilter?: 'PRIVATE_ROOM' | 'HALL' | 'ALL';
   onAvailabilityChange?: (availability: AvailabilityData | null) => void;
+  onAvailabilityStateChange?: (state: { loading: boolean; error: string | null }) => void;
 }
 
 export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelectorProps> = ({
@@ -52,36 +55,37 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
   durationHours,
   onDurationHoursChange,
   accommodationTypeFilter = 'ALL',
-  onAvailabilityChange
+  onAvailabilityChange,
+  onAvailabilityStateChange
 }) => {
   const todayKolkata = useMemo(() => getKolkataTodayString(), []);
   const [loadingAvailability, setLoadingAvailability] = useState(false);
   const [availability, setAvailability] = useState<AvailabilityData | null>(null);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+  const [retryCounter, setRetryCounter] = useState(0);
 
-  // 1. Dynamic Available Time Slots calculation
+  // 1. Dynamic Available Time Slots calculation in Asia/Kolkata
   const availableSlots: TimeSlot[] = useMemo(() => {
     if (!checkInDate) return [];
     return getAvailableTimeSlots(checkInDate);
   }, [checkInDate]);
 
-  // 2. Clear invalid time if selected date changes and previously selected time is no longer valid
-  useEffect(() => {
-    if (!checkInDate) return;
-    if (checkInTime) {
-      const isValidSlot = availableSlots.some(s => s.time === checkInTime);
-      if (!isValidSlot) {
-        onCheckInTimeChange('');
-        setAvailability(null);
-        if (onAvailabilityChange) onAvailabilityChange(null);
-      }
-    }
-  }, [checkInDate, checkInTime, availableSlots, onCheckInTimeChange, onAvailabilityChange]);
+  // Ensure selected time remains valid for selected date
+  const effectiveCheckInTime = useMemo(() => {
+    if (!checkInDate || !checkInTime) return '';
+    return availableSlots.some(s => s.time === checkInTime) ? checkInTime : '';
+  }, [checkInDate, checkInTime, availableSlots]);
 
-  // 3. Computed Check-In and Check-Out ISO Dates
+  useEffect(() => {
+    if (checkInDate && checkInTime && !effectiveCheckInTime) {
+      onCheckInTimeChange('');
+    }
+  }, [checkInDate, checkInTime, effectiveCheckInTime, onCheckInTimeChange]);
+
+  // 2. Computed Check-In and Check-Out ISO Dates in Asia/Kolkata
   const computedIso = useMemo(() => {
-    if (!checkInDate || !checkInTime) return null;
-    const checkInIso = toKolkataIsoString(checkInDate, checkInTime);
+    if (!checkInDate || !effectiveCheckInTime) return null;
+    const checkInIso = toKolkataIsoString(checkInDate, effectiveCheckInTime);
     const inDate = new Date(checkInIso);
     if (isNaN(inDate.getTime())) return null;
 
@@ -94,109 +98,94 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
       inDate,
       outDate
     };
-  }, [checkInDate, checkInTime, durationHours]);
+  }, [checkInDate, effectiveCheckInTime, durationHours]);
 
-  // 4. Live Availability Fetch whenever Date, Time, or Duration changes
+  const checkInIso = computedIso?.checkInIso || '';
+  const checkOutIso = computedIso?.checkOutIso || '';
+
+  // 3. Live Availability Fetch whenever Date, Time, or Duration changes
   useEffect(() => {
-    if (!computedIso) {
-      setAvailability(null);
-      setAvailabilityError(null);
-      if (onAvailabilityChange) onAvailabilityChange(null);
-      return;
+    if (!checkInIso || !checkOutIso) {
+      const clearTimer = window.setTimeout(() => {
+        setAvailability(null);
+        setAvailabilityError(null);
+        setLoadingAvailability(false);
+        onAvailabilityChange?.(null);
+        onAvailabilityStateChange?.({ loading: false, error: null });
+      }, 0);
+      return () => window.clearTimeout(clearTimer);
     }
 
     let isMounted = true;
-    setLoadingAvailability(true);
-    setAvailabilityError(null);
-
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
+    const timeoutId = window.setTimeout(() => controller.abort(), 8000);
 
     const fetchAvailability = async () => {
+      if (!isMounted) return;
+      setLoadingAvailability(true);
+      setAvailabilityError(null);
+      onAvailabilityStateChange?.({ loading: true, error: null });
+
       try {
-        const query = `checkIn=${encodeURIComponent(computedIso.checkInIso)}&checkOut=${encodeURIComponent(computedIso.checkOutIso)}`;
-        const res = await fetch(`${API_BASE}/bookings/availability?${query}`, { signal: controller.signal });
+        const query = `checkIn=${encodeURIComponent(checkInIso)}&checkOut=${encodeURIComponent(checkOutIso)}`;
+        const res = await fetch(`${API_BASE}/bookings/availability?${query}`, {
+          signal: controller.signal
+        });
         const data = await res.json();
 
         if (!isMounted) return;
 
-        if (data.success && data.summary) {
-          setAvailability(data.summary);
-          if (onAvailabilityChange) onAvailabilityChange(data.summary);
-        } else {
-          // Graceful fallback: 2 private rooms and 5 hall beds
-          const fallbackData: AvailabilityData = {
-            selectedCheckIn: computedIso.checkInIso,
-            selectedCheckOut: computedIso.checkOutIso,
-            formattedCheckIn: `${formatKolkataDate(computedIso.checkInIso)}, ${formatKolkataTime(computedIso.checkInIso)}`,
-            formattedCheckOut: `${formatKolkataDate(computedIso.checkOutIso)}, ${formatKolkataTime(computedIso.checkOutIso)}`,
-            durationHours,
-            privateRooms: {
-              total: 2,
-              booked: 0,
-              available: 2,
-              availableIds: ['room-1', 'room-2'],
-              isFull: false
-            },
-            hall: {
-              total: 5,
-              booked: 0,
-              available: 5,
-              availableBedIds: ['bed-1', 'bed-2', 'bed-3', 'bed-4', 'bed-5'],
-              isFull: false
-            },
-            hasAvailability: true,
-            allUnavailable: false
+        if (res.ok && data.success && data.summary) {
+          const combined: AvailabilityData = {
+            ...data.summary,
+            accommodations: Array.isArray(data.accommodations)
+              ? data.accommodations
+              : Array.isArray(data.data)
+              ? data.data
+              : undefined
           };
-          setAvailability(fallbackData);
-          if (onAvailabilityChange) onAvailabilityChange(fallbackData);
+          setAvailability(combined);
+          setAvailabilityError(null);
+          onAvailabilityChange?.(combined);
+          onAvailabilityStateChange?.({ loading: false, error: null });
+        } else {
+          const msg = data?.message || 'Unable to verify availability for this stay window.';
+          setAvailability(null);
+          setAvailabilityError(msg);
+          onAvailabilityChange?.(null);
+          onAvailabilityStateChange?.({ loading: false, error: msg });
         }
-      } catch {
+      } catch (err: unknown) {
         if (!isMounted) return;
-        // Network timeout / offline fallback ensures devotee is never blocked
-        const fallbackData: AvailabilityData = {
-          selectedCheckIn: computedIso.checkInIso,
-          selectedCheckOut: computedIso.checkOutIso,
-          formattedCheckIn: `${formatKolkataDate(computedIso.checkInIso)}, ${formatKolkataTime(computedIso.checkInIso)}`,
-          formattedCheckOut: `${formatKolkataDate(computedIso.checkOutIso)}, ${formatKolkataTime(computedIso.checkOutIso)}`,
-          durationHours,
-          privateRooms: {
-            total: 2,
-            booked: 0,
-            available: 2,
-            availableIds: ['room-1', 'room-2'],
-            isFull: false
-          },
-          hall: {
-            total: 5,
-            booked: 0,
-            available: 5,
-            availableBedIds: ['bed-1', 'bed-2', 'bed-3', 'bed-4', 'bed-5'],
-            isFull: false
-          },
-          hasAvailability: true,
-          allUnavailable: false
-        };
-        setAvailability(fallbackData);
-        if (onAvailabilityChange) onAvailabilityChange(fallbackData);
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        const msg = isAbort
+          ? 'Availability check timed out. Please retry.'
+          : 'Unable to reach booking server to check live availability. Please retry.';
+        setAvailability(null);
+        setAvailabilityError(msg);
+        onAvailabilityChange?.(null);
+        onAvailabilityStateChange?.({ loading: false, error: msg });
       } finally {
-        clearTimeout(timeoutId);
+        window.clearTimeout(timeoutId);
         if (isMounted) setLoadingAvailability(false);
       }
     };
 
-    const timer = setTimeout(fetchAvailability, 150);
+    const timer = window.setTimeout(fetchAvailability, 120);
     return () => {
       isMounted = false;
       controller.abort();
-      clearTimeout(timer);
-      clearTimeout(timeoutId);
+      window.clearTimeout(timer);
+      window.clearTimeout(timeoutId);
     };
-  }, [computedIso?.checkInIso, computedIso?.checkOutIso, onAvailabilityChange]);
+  }, [checkInIso, checkOutIso, retryCounter, onAvailabilityChange, onAvailabilityStateChange]);
+
+  const handleRetry = useCallback(() => {
+    setRetryCounter(c => c + 1);
+  }, []);
 
   const isToday = checkInDate === todayKolkata;
 
-  // Determine specific availability for the active accommodation filter
   const isSelectedUnavailable = useMemo(() => {
     if (!availability) return false;
     if (accommodationTypeFilter === 'PRIVATE_ROOM') {
@@ -221,10 +210,22 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
       >
         {/* 1. Date Picker (Blocks past dates dynamically) */}
         <div>
-          <label style={{ display: 'block', fontSize: '0.8rem', letterSpacing: '0.08em', textTransform: 'uppercase', fontWeight: 500, color: 'var(--text-main)', marginBottom: '0.45rem' }}>
+          <label
+            htmlFor="stay-checkin-date"
+            style={{
+              display: 'block',
+              fontSize: '0.8rem',
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase',
+              fontWeight: 500,
+              color: 'var(--text-main)',
+              marginBottom: '0.45rem'
+            }}
+          >
             Check-in Date <span style={{ color: 'var(--status-rejected)' }}>*</span>
           </label>
           <input
+            id="stay-checkin-date"
             type="date"
             min={todayKolkata}
             value={checkInDate}
@@ -246,11 +247,23 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
 
         {/* 2. Time Slot Dropdown (Starts 12:00 AM, filters past times for today) */}
         <div>
-          <label style={{ display: 'block', fontSize: '0.8rem', letterSpacing: '0.08em', textTransform: 'uppercase', fontWeight: 500, color: 'var(--text-main)', marginBottom: '0.45rem' }}>
-            Arrival Slot <span style={{ color: 'var(--status-rejected)' }}>*</span>
+          <label
+            htmlFor="stay-arrival-time"
+            style={{
+              display: 'block',
+              fontSize: '0.8rem',
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase',
+              fontWeight: 500,
+              color: 'var(--text-main)',
+              marginBottom: '0.45rem'
+            }}
+          >
+            Arrival Time (IST) <span style={{ color: 'var(--status-rejected)' }}>*</span>
           </label>
           <select
-            value={checkInTime}
+            id="stay-arrival-time"
+            value={effectiveCheckInTime}
             onChange={(e) => onCheckInTimeChange(e.target.value)}
             disabled={!checkInDate || availableSlots.length === 0}
             className="input-field"
@@ -269,7 +282,7 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
                 ? 'Select date first'
                 : availableSlots.length === 0
                 ? 'No future slots remaining today'
-                : 'Select time slot (from 12:00 AM)'}
+                : 'Select arrival time'}
             </option>
             {availableSlots.map((slot) => (
               <option key={slot.time} value={slot.time}>
@@ -279,17 +292,29 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
           </select>
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.35rem' }}>
             {isToday
-              ? 'Showing only future time slots for today'
-              : 'All 30-min slots starting from 12:00 AM'}
+              ? 'Showing upcoming Asia/Kolkata slots for today'
+              : 'All 30-min arrival slots (12:00 AM – 11:30 PM IST)'}
           </span>
         </div>
 
         {/* 3. Duration Selector (12-hour intervals) */}
         <div>
-          <label style={{ display: 'block', fontSize: '0.8rem', letterSpacing: '0.08em', textTransform: 'uppercase', fontWeight: 500, color: 'var(--text-main)', marginBottom: '0.45rem' }}>
+          <label
+            htmlFor="stay-duration"
+            style={{
+              display: 'block',
+              fontSize: '0.8rem',
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase',
+              fontWeight: 500,
+              color: 'var(--text-main)',
+              marginBottom: '0.45rem'
+            }}
+          >
             Stay Duration <span style={{ color: 'var(--status-rejected)' }}>*</span>
           </label>
           <select
+            id="stay-duration"
             value={durationHours}
             onChange={(e) => onDurationHoursChange(parseInt(e.target.value, 10))}
             className="input-field"
@@ -308,12 +333,12 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
             <option value={72}>72 Hours (3 Full Days)</option>
           </select>
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.35rem' }}>
-            Scheduled in 12-hour intervals for devotees
+            Billed in 12-hour darshan intervals
           </span>
         </div>
       </div>
 
-      {/* Calculated Check-Out Summary Pill */}
+      {/* Calculated Check-Out Summary */}
       {computedIso && (
         <div
           style={{
@@ -331,24 +356,38 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
           }}
         >
           <div>
-            <strong>Check-in:</strong> {formatKolkataDate(computedIso.inDate)}, {formatKolkataTime(computedIso.inDate)}
+            <strong>Check-in:</strong> {formatKolkataDate(computedIso.inDate)}, {formatKolkataTime(computedIso.inDate)} IST
           </div>
           <div>
-            <strong>Check-out:</strong> {formatKolkataDate(computedIso.outDate)}, {formatKolkataTime(computedIso.outDate)} ({durationHours}h)
+            <strong>Check-out:</strong> {formatKolkataDate(computedIso.outDate)}, {formatKolkataTime(computedIso.outDate)} IST ({durationHours}h)
           </div>
         </div>
       )}
 
       {/* Availability Loading State */}
       {loadingAvailability && (
-        <div style={{ textAlign: 'center', padding: '1rem', color: 'var(--color-primary)', fontSize: '0.85rem' }}>
-          <span>Verifying live inventory...</span>
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            textAlign: 'center',
+            padding: '1rem',
+            backgroundColor: 'var(--bg-sandstone-light)',
+            border: '1px solid var(--border-color)',
+            borderRadius: 'var(--radius-sm)',
+            color: 'var(--color-primary)',
+            fontSize: '0.86rem'
+          }}
+        >
+          Checking live room and hall bed availability in Asia/Kolkata...
         </div>
       )}
 
       {/* Live Availability Display Card */}
-      {availability && !loadingAvailability && (
+      {availability && !loadingAvailability && !availabilityError && (
         <div
+          role="status"
+          aria-live="polite"
           style={{
             backgroundColor: isSelectedUnavailable ? '#FFF8F7' : 'var(--bg-sandstone-light)',
             border: `1px solid ${isSelectedUnavailable ? 'rgba(140, 59, 55, 0.3)' : 'var(--border-color)'}`,
@@ -358,10 +397,10 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
         >
           <div style={{ marginBottom: '0.85rem' }}>
             <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
-              <strong>Selected date:</strong> {formatKolkataDate(computedIso?.inDate || checkInDate)}
+              <strong>Selected Check-in:</strong> {availability.formattedCheckIn} IST
             </div>
             <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-              <strong>Selected time:</strong> {formatKolkataTime(computedIso?.inDate || '') || checkInTime} ({durationHours} Hours duration)
+              <strong>Selected Check-out:</strong> {availability.formattedCheckOut} IST ({availability.durationHours} Hours)
             </div>
           </div>
 
@@ -386,13 +425,15 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
               }}
             >
               <div style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--color-primary)', marginBottom: '0.35rem' }}>
-                🛏️ Private rooms:
+                Private Suites (Room 1 &amp; Room 2)
               </div>
               <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.5 }}>
-                <div>• {availability.privateRooms.total} total rooms</div>
-                <div>• {availability.privateRooms.booked} room{availability.privateRooms.booked !== 1 ? 's' : ''} booked</div>
+                <div>Total: {availability.privateRooms.total} suites</div>
+                <div>Reserved for stay: {availability.privateRooms.booked}</div>
                 <div style={{ fontWeight: 600, color: availability.privateRooms.available > 0 ? 'var(--status-confirmed)' : 'var(--status-rejected)' }}>
-                  • {availability.privateRooms.available} room{availability.privateRooms.available !== 1 ? 's' : ''} available
+                  {availability.privateRooms.available > 0
+                    ? `Available (${availability.privateRooms.available} of ${availability.privateRooms.total})`
+                    : 'Unavailable for selected stay'}
                 </div>
               </div>
             </div>
@@ -408,19 +449,20 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
               }}
             >
               <div style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--color-primary)', marginBottom: '0.35rem' }}>
-                🛌 Hall:
+                Devotee Hall (Individual Beds)
               </div>
               <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.5 }}>
-                <div>• {availability.hall.total} total beds</div>
-                <div>• {availability.hall.booked} bed{availability.hall.booked !== 1 ? 's' : ''} booked</div>
+                <div>Total: {availability.hall.total} beds</div>
+                <div>Reserved for stay: {availability.hall.booked}</div>
                 <div style={{ fontWeight: 600, color: availability.hall.available > 0 ? 'var(--status-confirmed)' : 'var(--status-rejected)' }}>
-                  • {availability.hall.available} bed{availability.hall.available !== 1 ? 's' : ''} available
+                  {availability.hall.available > 0
+                    ? `Available (${availability.hall.available} of ${availability.hall.total} beds)`
+                    : 'Hall full for selected stay'}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Out-of-Inventory Notice */}
           {isSelectedUnavailable && (
             <div
               style={{
@@ -435,16 +477,39 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
                 textAlign: 'center'
               }}
             >
-              ⚠️ No accommodation is available for your selected date and time. Please select another slot.
+              Selected accommodation category is unavailable for this stay window. Please select another time or category.
             </div>
           )}
         </div>
       )}
 
-      {/* Error State */}
-      {availabilityError && (
-        <div style={{ padding: '0.75rem 1rem', backgroundColor: '#FFF5F5', border: '1px solid rgba(140, 59, 55, 0.3)', borderRadius: 'var(--radius-sm)', color: 'var(--status-rejected)', fontSize: '0.84rem' }}>
-          {availabilityError}
+      {/* Error State with explicit Retry */}
+      {availabilityError && !loadingAvailability && (
+        <div
+          role="alert"
+          style={{
+            padding: '0.9rem 1.15rem',
+            backgroundColor: '#FFF5F5',
+            border: '1px solid rgba(140, 59, 55, 0.35)',
+            borderRadius: 'var(--radius-sm)',
+            color: 'var(--status-rejected)',
+            fontSize: '0.86rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.75rem',
+            flexWrap: 'wrap'
+          }}
+        >
+          <span>{availabilityError}</span>
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="btn btn-secondary"
+            style={{ padding: '0.4rem 0.9rem', fontSize: '0.78rem' }}
+          >
+            Retry Check
+          </button>
         </div>
       )}
     </div>

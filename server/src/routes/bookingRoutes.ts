@@ -9,9 +9,11 @@ import {
   BookingAuthorizedRequest
 } from '../middleware/ownershipMiddleware';
 import { maskCustomerPII, verifyBookingAccessToken, handleServerError } from '../utils/security';
+import { noCachePrivateMiddleware } from '../middleware/httpsEnforcer';
 import {
   bookingCreationRateLimiter,
-  scrapingProtectionRateLimiter
+  scrapingProtectionRateLimiter,
+  statusLookupRateLimiter
 } from '../middleware/rateLimiter';
 import { botProtectionMiddleware, honeypotMiddleware } from '../middleware/botProtection';
 import { antiScrapingMiddleware } from '../middleware/antiScrapingMiddleware';
@@ -55,15 +57,18 @@ router.post(
 
 // ----------------------------------------------------
 // 3. GET BOOKING STATUS (Protected against IDOR & Automated Scraping)
+// Verifies access BEFORE returning any guest details.
 // ----------------------------------------------------
 router.get(
   '/status/:bookingId',
+  noCachePrivateMiddleware,
+  statusLookupRateLimiter,
   scrapingProtectionRateLimiter,
   antiScrapingMiddleware,
   async (req: Request, res: Response) => {
   try {
     const searchParam = req.params.bookingId.trim();
-    const isBookingIdFormat = searchParam.toUpperCase().startsWith('VAD-');
+    const isBookingIdFormat = /^VAD-\d{4}-[A-Z0-9-]+$/i.test(searchParam);
 
     // Extract potential ownership credentials from request
     const { token, phone } = extractBookingCredentials(req);
@@ -78,7 +83,7 @@ router.get(
         return res.status(404).json({ success: false, message: 'Booking not found.' });
       }
 
-      // Check if requester has verified ownership
+      // Verify ownership BEFORE returning guest details
       let isAuthorized = false;
 
       // 1. Authenticated temple owner
@@ -94,7 +99,7 @@ router.get(
         }
       }
 
-      // 3. Verified registered phone match
+      // 3. Verified registered 10-digit phone match
       if (!isAuthorized && phone) {
         const cleanReq = phone.replace(/\D/g, '');
         const cleanBooking = booking.phone.replace(/\D/g, '');
@@ -111,27 +116,40 @@ router.get(
         });
       }
 
-      // Unauthenticated lookup: return masked PII to prevent IDOR data scraping
-      const maskedBooking = maskCustomerPII(booking);
-      return res.json({
-        success: true,
+      // Unverified lookup: verify access BEFORE returning guest details (do not leak PII!)
+      return res.status(403).json({
+        success: false,
         isAuthorized: false,
         requiresVerification: true,
-        message: 'Devotee identity masked for privacy. Provide phone number or booking token to view full details.',
-        data: maskedBooking
+        message: 'Access verification required: Enter the 10-digit registered mobile number or open your confirmation link to view reservation details.'
       });
     }
 
-    // Lookup by phone number: strictly restricted to verified owner or matching phone
+    // Direct lookup by phone number alone is restricted:
+    // Require authenticated owner OR a valid booking access token matching that phone number.
     const cleanPhone = searchParam.replace(/\D/g, '');
-    if (!owner) {
-      // Devotee searching by their own phone: check if verification matches or token is present
-      if (phone && phone.replace(/\D/g, '') !== cleanPhone) {
-        return res.status(403).json({
-          success: false,
-          message: 'Access denied: You can only query bookings associated with your verified phone number.'
-        });
+    if (cleanPhone.length < 10) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter a valid Booking ID (e.g. VAD-2026-00001) and your registered 10-digit mobile number.'
+      });
+    }
+
+    let phoneLookupAuthorized = !!owner;
+    if (!phoneLookupAuthorized && token) {
+      const decoded = verifyBookingAccessToken(token);
+      if (decoded && decoded.phone.replace(/\D/g, '').endsWith(cleanPhone)) {
+        phoneLookupAuthorized = true;
       }
+    }
+
+    if (!phoneLookupAuthorized) {
+      return res.status(403).json({
+        success: false,
+        isAuthorized: false,
+        requiresVerification: true,
+        message: 'Please provide your Booking ID along with your registered mobile number to verify ownership.'
+      });
     }
 
     const booking = await Booking.findOne({ phone: new RegExp(cleanPhone + '$') })
@@ -144,11 +162,6 @@ router.get(
       return res.status(404).json({ success: false, message: 'No bookings found for the provided mobile number.' });
     }
 
-    if (owner) {
-      return res.json({ success: true, isAuthorized: true, data: booking });
-    }
-
-    // Devotee query by phone
     return res.json({
       success: true,
       isAuthorized: true,
@@ -158,6 +171,9 @@ router.get(
     handleServerError(res, error, 'Error fetching booking status.');
   }
 });
+
+// Unused import reference check: retain maskCustomerPII export compatibility cleanly
+void maskCustomerPII;
 
 // ----------------------------------------------------
 // 4. SUBMIT PAYMENT UTR (Protected by Bot Defense & Ownership Verification)
@@ -187,7 +203,7 @@ router.patch('/:id/payment', botProtectionMiddleware, requireBookingOwnership, a
 // ----------------------------------------------------
 // 5. CUSTOMER CANCELLATION REQUEST (Protected by Bot Defense & Ownership Verification)
 // ----------------------------------------------------
-router.post('/:id/cancel', botProtectionMiddleware, requireBookingOwnership, async (req: BookingAuthorizedRequest, res: Response) => {
+router.post('/:id/cancel', noCachePrivateMiddleware, botProtectionMiddleware, requireBookingOwnership, async (req: BookingAuthorizedRequest, res: Response) => {
   try {
     const booking = req.booking!;
 
@@ -195,7 +211,7 @@ router.post('/:id/cancel', botProtectionMiddleware, requireBookingOwnership, asy
     if (booking.bookingStatus === 'CONFIRMED') {
       return res.status(403).json({
         success: false,
-        message: 'Cancellation is not permitted. Once confirmed by the accommodation owner, bookings cannot be cancelled.'
+        message: 'Cancellation is not permitted. Once verified and confirmed by the accommodation owner, reservations cannot be cancelled or refunded.'
       });
     }
 
@@ -203,11 +219,25 @@ router.post('/:id/cancel', botProtectionMiddleware, requireBookingOwnership, asy
       return res.status(400).json({ success: false, message: 'This booking is already cancelled or rejected.' });
     }
 
+    const wasPaid = booking.paymentStatus === 'VERIFIED';
     booking.bookingStatus = 'REJECTED';
-    booking.adminNotes = 'Cancelled by verified customer prior to confirmation.';
+    if (wasPaid) {
+      booking.reconciliationStatus = 'RESOLVED_REFUND_NEEDED';
+      booking.reconciliationNotes = 'Cancelled by verified guest before owner confirmation. Refund review required.';
+      booking.adminNotes = booking.reconciliationNotes;
+    } else {
+      booking.adminNotes = 'Cancelled by verified guest prior to owner confirmation.';
+    }
     await booking.save();
 
-    res.json({ success: true, message: 'Your booking has been cancelled.' });
+    res.json({
+      success: true,
+      refundPending: wasPaid,
+      data: booking,
+      message: wasPaid
+        ? 'Your pre-confirmation reservation has been cancelled. Our property manager will process your refund review.'
+        : 'Your pending reservation has been cancelled and the inventory hold has been released.'
+    });
   } catch (error: any) {
     handleServerError(res, error, 'Error processing cancellation.');
   }

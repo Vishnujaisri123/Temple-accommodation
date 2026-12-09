@@ -16,6 +16,9 @@ export interface IOwner extends Document {
   failedLoginAttempts: number;
   lockUntil?: Date;
   lastLogin?: Date;
+  mfaEnabled: boolean;
+  mfaSecret?: string;
+  mfaBackupCodes?: string[];
   loginHistory: Array<{
     ip: string;
     timestamp: Date;
@@ -44,6 +47,9 @@ const ownerSchema = new Schema({
   failedLoginAttempts: { type: Number, default: 0 },
   lockUntil: { type: Date },
   lastLogin: { type: Date },
+  mfaEnabled: { type: Boolean, default: false },
+  mfaSecret: { type: String, select: false },
+  mfaBackupCodes: { type: [String], select: false },
   loginHistory: {
     type: [{
       ip: { type: String },
@@ -62,6 +68,8 @@ const ownerSchema = new Schema({
       delete ret.passwordResetExpires;
       delete ret.emailVerificationToken;
       delete ret.emailVerificationExpires;
+      delete ret.mfaSecret;
+      delete ret.mfaBackupCodes;
       delete ret.__v;
       return ret;
     }
@@ -73,6 +81,8 @@ const ownerSchema = new Schema({
       delete ret.passwordResetExpires;
       delete ret.emailVerificationToken;
       delete ret.emailVerificationExpires;
+      delete ret.mfaSecret;
+      delete ret.mfaBackupCodes;
       delete ret.__v;
       return ret;
     }

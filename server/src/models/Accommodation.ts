@@ -13,6 +13,7 @@ export interface IAccommodation extends Document {
   amenities: string[];
   images: string[];
   active: boolean;
+  lockVersion?: number;
 }
 
 const accommodationSchema = new Schema({
@@ -27,7 +28,8 @@ const accommodationSchema = new Schema({
   bathroomType: { type: String, required: true },
   amenities: [{ type: String }],
   images: [{ type: String }],
-  active: { type: Boolean, default: true }
+  active: { type: Boolean, default: true },
+  lockVersion: { type: Number, default: 0 }
 }, { timestamps: true });
 
 accommodationSchema.index({ active: 1 });

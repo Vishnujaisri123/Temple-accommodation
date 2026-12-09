@@ -28,6 +28,9 @@ import { securityLogger, getClientIp } from '../utils/securityLogger';
 import {
   AdminLoginSchema,
   AdminRegisterSchema,
+  AdminMfaVerifySchema,
+  AdminMfaLoginChallengeSchema,
+  AdminMfaDisableSchema,
   ForgotPasswordSchema,
   ResetPasswordSchema,
   ChangePasswordSchema,
@@ -37,6 +40,12 @@ import {
   RejectBookingSchema,
   InventoryToggleSchema
 } from '@vadapalli/validation';
+import {
+  generateBase32Secret,
+  verifyTotpCode,
+  buildOtpAuthUri,
+  generateMfaBackupCodes
+} from '../utils/totp';
 import { escapeRegex, isValidObjectId, isValidBookingId } from '../middleware/sanitizationMiddleware';
 
 const router = Router();
@@ -213,6 +222,21 @@ router.post('/login', loginRateLimiter, botProtectionMiddleware, async (req: Req
     owner.lastLogin = new Date();
     await owner.save();
 
+    // If MFA is enabled for this owner, issue short-lived 5-minute MFA challenge token
+    if (owner.mfaEnabled) {
+      const mfaChallengeToken = jwt.sign(
+        { id: owner._id, username: owner.username, role: owner.role, type: 'MFA_CHALLENGE' },
+        getJwtSecret(),
+        { expiresIn: '5m' }
+      );
+      return res.json({
+        success: true,
+        mfaRequired: true,
+        mfaChallengeToken,
+        message: 'Two-factor authentication code required.'
+      });
+    }
+
     // Issue JWT token with secure secret and 4-hour expiration
     const token = jwt.sign(
       { id: owner._id, username: owner.username, role: owner.role },
@@ -244,10 +268,178 @@ router.post('/login', loginRateLimiter, botProtectionMiddleware, async (req: Req
         email: owner.email,
         role: owner.role,
         isEmailVerified: owner.isEmailVerified,
+        mfaEnabled: owner.mfaEnabled,
         lastLogin: owner.lastLogin
       }
     });
 
+  } catch (error: any) {
+    handleServerError(res, error);
+  }
+});
+
+// POST /api/admin/login/mfa — Complete two-factor authentication login challenge
+router.post('/login/mfa', loginRateLimiter, botProtectionMiddleware, async (req: Request, res: Response) => {
+  try {
+    const parsed = AdminMfaLoginChallengeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: parsed.error.issues[0]?.message || 'Invalid MFA challenge payload.'
+      });
+    }
+
+    const { mfaChallengeToken, totpCode } = parsed.data;
+    let decoded: any;
+    try {
+      decoded = jwt.verify(mfaChallengeToken, getJwtSecret());
+    } catch {
+      return res.status(401).json({ success: false, message: 'MFA challenge expired or invalid. Please sign in again.' });
+    }
+
+    if (!decoded || decoded.type !== 'MFA_CHALLENGE' || !decoded.id) {
+      return res.status(401).json({ success: false, message: 'Invalid MFA challenge token.' });
+    }
+
+    const owner = await Owner.findById(decoded.id).select('+mfaSecret +mfaBackupCodes');
+    if (!owner || !owner.mfaEnabled || !owner.mfaSecret) {
+      return res.status(401).json({ success: false, message: 'MFA not active on this account.' });
+    }
+
+    let mfaValid = verifyTotpCode(owner.mfaSecret, totpCode);
+    if (!mfaValid && Array.isArray(owner.mfaBackupCodes) && owner.mfaBackupCodes.length > 0) {
+      const hashedCandidate = hashToken(totpCode.trim().toUpperCase());
+      const matchIdx = owner.mfaBackupCodes.indexOf(hashedCandidate);
+      if (matchIdx !== -1) {
+        mfaValid = true;
+        owner.mfaBackupCodes.splice(matchIdx, 1);
+        await owner.save();
+      }
+    }
+
+    if (!mfaValid) {
+      securityLogger.logAuth('AUTH_MFA_FAILED', req, { username: owner.username });
+      return res.status(401).json({ success: false, message: 'Invalid authentication code.' });
+    }
+
+    const token = jwt.sign(
+      { id: owner._id, username: owner.username, role: owner.role },
+      getJwtSecret(),
+      { expiresIn: getJwtExpiresIn() as any }
+    );
+
+    res.cookie('auth_token', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      path: '/',
+      maxAge: 4 * 60 * 60 * 1000
+    });
+
+    securityLogger.logAuth('AUTH_LOGIN_SUCCESS', req, {
+      username: owner.username,
+      details: { role: owner.role, mfa: true }
+    });
+
+    return res.json({
+      success: true,
+      message: 'Owner authenticated with MFA successfully.',
+      token,
+      owner: {
+        id: owner._id,
+        username: owner.username,
+        email: owner.email,
+        role: owner.role,
+        isEmailVerified: owner.isEmailVerified,
+        mfaEnabled: owner.mfaEnabled,
+        lastLogin: owner.lastLogin
+      }
+    });
+  } catch (error: any) {
+    handleServerError(res, error);
+  }
+});
+
+// POST /api/admin/mfa/setup — Generate TOTP secret & backup codes for owner
+router.post('/mfa/setup', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const owner = await Owner.findById(req.owner!._id).select('+mfaSecret +mfaBackupCodes');
+    if (!owner) return res.status(404).json({ success: false, message: 'Account not found.' });
+
+    const secret = generateBase32Secret(20);
+    const backupCodes = generateMfaBackupCodes(8);
+
+    owner.mfaSecret = secret;
+    owner.mfaBackupCodes = backupCodes.map(code => hashToken(code));
+    await owner.save();
+
+    const otpauthUri = buildOtpAuthUri(owner.email || owner.username, 'Vadapalli Sanctuary Admin', secret);
+
+    return res.json({
+      success: true,
+      secret,
+      otpauthUri,
+      backupCodes
+    });
+  } catch (error: any) {
+    handleServerError(res, error);
+  }
+});
+
+// POST /api/admin/mfa/verify-setup — Verify first TOTP code and enable MFA
+router.post('/mfa/verify-setup', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const parsed = AdminMfaVerifySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, message: 'Invalid TOTP verification code.' });
+    }
+
+    const owner = await Owner.findById(req.owner!._id).select('+mfaSecret');
+    if (!owner || !owner.mfaSecret) {
+      return res.status(400).json({ success: false, message: 'Run MFA setup first.' });
+    }
+
+    if (!verifyTotpCode(owner.mfaSecret, parsed.data.totpCode)) {
+      return res.status(400).json({ success: false, message: 'Verification code does not match. Check your authenticator clock.' });
+    }
+
+    owner.mfaEnabled = true;
+    await owner.save();
+
+    securityLogger.logAuth('AUTH_MFA_ENABLED', req, { username: owner.username });
+    return res.json({ success: true, message: 'Two-factor authentication (TOTP MFA) enabled successfully.' });
+  } catch (error: any) {
+    handleServerError(res, error);
+  }
+});
+
+// POST /api/admin/mfa/disable — Disable MFA after password & TOTP confirmation
+router.post('/mfa/disable', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const parsed = AdminMfaDisableSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, message: 'Current password and valid verification code are required.' });
+    }
+
+    const owner = await Owner.findById(req.owner!._id).select('+passwordHash +mfaSecret +mfaBackupCodes');
+    if (!owner) return res.status(404).json({ success: false, message: 'Account not found.' });
+
+    const passwordValid = await owner.comparePassword(parsed.data.currentPassword);
+    if (!passwordValid) {
+      return res.status(403).json({ success: false, message: 'Invalid current password.' });
+    }
+
+    if (owner.mfaSecret && !verifyTotpCode(owner.mfaSecret, parsed.data.totpCode)) {
+      return res.status(403).json({ success: false, message: 'Invalid authentication code.' });
+    }
+
+    owner.mfaEnabled = false;
+    owner.mfaSecret = undefined;
+    owner.mfaBackupCodes = [];
+    await owner.save();
+
+    securityLogger.logAuth('AUTH_MFA_DISABLED', req, { username: owner.username });
+    return res.json({ success: true, message: 'Two-factor authentication disabled.' });
   } catch (error: any) {
     handleServerError(res, error);
   }
@@ -264,6 +456,7 @@ router.get('/me', requireOwnerAuth, (req: AuthenticatedRequest, res: Response) =
       email: owner.email,
       role: owner.role,
       isEmailVerified: owner.isEmailVerified,
+      mfaEnabled: owner.mfaEnabled,
       lastLogin: owner.lastLogin
     }
   });
@@ -653,22 +846,31 @@ router.patch('/bookings/:id/confirm', requireOwnerAuth, async (req: Authenticate
       return res.status(404).json({ success: false, message: 'Booking not found.' });
     }
 
-    // Atomic double-booking prevention check
+    if (booking.bookingStatus === 'RECONCILIATION_REQUIRED') {
+      return res.status(409).json({
+        success: false,
+        message: 'This reservation entered reconciliation due to a hold expiration conflict. Resolve or refund it via reconciliation actions instead.'
+      });
+    }
+
+    const unitFilter: any =
+      booking.accommodationType === 'PRIVATE_ROOM'
+        ? { accommodationId: booking.accommodationId }
+        : { bedIds: { $in: booking.bedIds || [] } };
+
+    // Atomic double-booking prevention check across both Private Rooms and individual Hall beds
     const overlappingConfirmed = await Booking.findOne({
       _id: { $ne: booking._id },
       bookingStatus: 'CONFIRMED',
-      accommodationId: booking.accommodationId,
-      $or: [
-        { checkIn: { $lt: booking.checkOut, $gte: booking.checkIn } },
-        { checkOut: { $gt: booking.checkIn, $lte: booking.checkOut } },
-        { checkIn: { $lte: booking.checkIn }, checkOut: { $gte: booking.checkOut } }
-      ]
+      checkIn: { $lt: booking.checkOut },
+      checkOut: { $gt: booking.checkIn },
+      ...unitFilter
     });
 
-    if (overlappingConfirmed && booking.accommodationType === 'PRIVATE_ROOM') {
+    if (overlappingConfirmed) {
       return res.status(409).json({
         success: false,
-        message: `Conflict detected: This room is already confirmed for another booking (${overlappingConfirmed.bookingId}) during this stay interval.`
+        message: `Conflict detected: This unit or bed is already confirmed for another booking (${overlappingConfirmed.bookingId}) during this stay interval.`
       });
     }
 
@@ -680,6 +882,44 @@ router.patch('/bookings/:id/confirm', requireOwnerAuth, async (req: Authenticate
     res.json({
       success: true,
       message: 'Booking successfully confirmed! Room/bed is now locked for this customer.',
+      data: booking
+    });
+  } catch (error: any) {
+    handleServerError(res, error);
+  }
+});
+
+// PATCH /api/admin/bookings/:id/reconcile
+router.patch('/bookings/:id/reconcile', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const booking = await findBookingByIdOrCustomId(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Booking not found.' });
+    }
+
+    const { resolution, notes } = req.body || {};
+    if (!['RESOLVED_REASSIGNED', 'RESOLVED_REFUND_NEEDED'].includes(resolution)) {
+      return res.status(400).json({ success: false, message: 'Invalid reconciliation resolution.' });
+    }
+
+    booking.reconciliationStatus = resolution;
+    booking.reconciliationNotes = notes ? String(notes).slice(0, 300) : booking.reconciliationNotes;
+    if (resolution === 'RESOLVED_REFUND_NEEDED') {
+      booking.bookingStatus = 'REJECTED';
+    }
+    await booking.save();
+
+    await PaymentAuditLog.create({
+      eventType: 'PAYMENT_LATE_CONFLICT_RECONCILIATION',
+      severity: 'INFO',
+      bookingId: booking.bookingId,
+      performedBy: req.owner?.username || 'OWNER',
+      details: { resolution, notes: booking.reconciliationNotes }
+    });
+
+    res.json({
+      success: true,
+      message: `Reconciliation updated to ${resolution}.`,
       data: booking
     });
   } catch (error: any) {

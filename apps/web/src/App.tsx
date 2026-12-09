@@ -1,7 +1,9 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider } from './context/AuthContext';
+import { useAuth } from './context/authContextStore';
 import { SmoothScrollProvider } from './components/common/SmoothScrollProvider';
 import ErrorBoundary from './components/common/ErrorBoundary';
+import { SeoManager } from './components/seo/SeoManager';
 import Navbar from './components/Navbar';
 import AudioPlayer from './components/AudioPlayer';
 import Home from './pages/Home';
@@ -69,16 +71,23 @@ const AppContent = () => {
   );
 };
 
+export function AppShell() {
+  return (
+    <AuthProvider>
+      <SmoothScrollProvider>
+        <SeoManager />
+        <AppContent />
+      </SmoothScrollProvider>
+    </AuthProvider>
+  );
+}
+
 function App() {
   return (
     <ErrorBoundary>
-      <AuthProvider>
-        <Router>
-          <SmoothScrollProvider>
-            <AppContent />
-          </SmoothScrollProvider>
-        </Router>
-      </AuthProvider>
+      <Router>
+        <AppShell />
+      </Router>
     </ErrorBoundary>
   );
 }

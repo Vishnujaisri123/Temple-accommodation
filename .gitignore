@@ -4,9 +4,14 @@ node_modules/
 
 # Production build outputs
 dist/
+dist-ssr/
 build/
 .next/
 out/
+
+# Local Python environments
+.venv/
+venv/
 
 # Environment secrets & credentials (strictly exclude secrets from git)
 .env

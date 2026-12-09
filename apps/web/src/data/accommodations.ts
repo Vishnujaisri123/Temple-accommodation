@@ -1,5 +1,6 @@
 export interface AccommodationItem {
   _id: string;
+  slug?: 'room-1' | 'room-2' | 'hall';
   name: string;
   type: 'PRIVATE_ROOM' | 'HALL';
   description: string;
@@ -9,6 +10,7 @@ export interface AccommodationItem {
   amenities?: string[];
   images?: string[];
   active: boolean;
+  available?: boolean;
   totalBeds?: number;
   availableBeds?: number;
   availableBedIds?: string[];
@@ -22,41 +24,49 @@ export interface AccommodationItem {
 
 /**
  * Authentic baseline accommodations for Vadapalli Sri Venkateswara Swamy Sanctuary.
- * Used as instantaneous fallback data on the client so pages render in 0ms without
- * waiting for backend network requests or cold starts.
+ * Includes verified property details, pricing, amenities, capacities, and images.
  */
 export const DEFAULT_ACCOMMODATIONS: AccommodationItem[] = [
   {
     _id: 'room-1',
+    slug: 'room-1',
     name: 'Room 1',
     type: 'PRIVATE_ROOM',
-    description: 'Spacious air-conditioned private suite with attached western bathroom and 24/7 hot water geyser. Located 200m from Sri Venkateswara Swamy Temple.',
+    description:
+      'Spacious private suite with attached western bathroom, 24/7 hot water geyser, inverter backup, and quiet private entry. Located 200m from Sri Venkateswara Swamy Temple.',
     capacity: { adults: 2, children: 2 },
     pricePerDay: 1000,
-    bathroomType: 'Attached',
-    amenities: ['AC Deluxe', 'Attached Western Bath', '24/7 Hot Water', 'Inverter Power Backup', 'RO Water'],
+    bathroomType: 'Attached Western',
+    amenities: ['Attached Western Bath', '24/7 Hot Water Geyser', 'Inverter Power Backup', 'Purified RO Water', 'Free Vehicle Parking'],
+    images: ['/hero-bg.jpg'],
     active: true
   },
   {
     _id: 'room-2',
+    slug: 'room-2',
     name: 'Room 2',
     type: 'PRIVATE_ROOM',
-    description: 'Quiet air-conditioned private suite with attached western bathroom and dedicated devotee dressing space. Just a 2-minute walk to the sacred sanctum.',
+    description:
+      'Quiet private family suite with attached western bathroom, clean linen, inverter backup, and dedicated dressing space. Only a 2-minute walk to the sacred sanctum.',
     capacity: { adults: 2, children: 2 },
     pricePerDay: 1000,
-    bathroomType: 'Attached',
-    amenities: ['AC Deluxe', 'Attached Western Bath', '24/7 Hot Water', 'Inverter Power Backup', 'RO Water'],
+    bathroomType: 'Attached Western',
+    amenities: ['Attached Western Bath', '24/7 Hot Water Geyser', 'Inverter Power Backup', 'Purified RO Water', 'Free Vehicle Parking'],
+    images: ['/venkateshwara_bg.png'],
     active: true
   },
   {
     _id: 'hall-1',
+    slug: 'hall',
     name: 'Devotee Community Hall',
     type: 'HALL',
-    description: 'Airy, peaceful community hall with 5 individual single cots, personal charging points, ceiling fans, and clean shared bathing facilities. Ideal for solo devotees and small groups.',
+    description:
+      'Airy, peaceful community hall offering 5 independently bookable single cots with personal charging points, ceiling fans, and clean shared bathrooms. Ideal for solo pilgrims and small groups.',
     capacity: { adults: 5, children: 0 },
     pricePerDay: 300,
     bathroomType: 'Shared',
-    amenities: ['5 Single Cots', 'Personal Charging', 'Ceiling Fans', 'Clean Shared Bathrooms', 'RO Water'],
+    amenities: ['5 Individual Single Cots', 'Personal Charging Points', 'Ceiling Fans', 'Clean Shared Bathrooms', 'Purified RO Water'],
+    images: ['/hero-bg.jpg'],
     active: true,
     totalBeds: 5,
     availableBeds: 5,

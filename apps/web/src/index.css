@@ -170,6 +170,16 @@ a:hover {
   color: var(--color-secondary);
 }
 
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="radio"]:focus-visible {
+  outline: 2px solid var(--color-secondary);
+  outline-offset: 2px;
+}
+
 /* Quiet Luxury Cards */
 .card {
   background-color: var(--bg-surface);

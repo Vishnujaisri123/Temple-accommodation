@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/authContextStore';
+import OwnerMfaPanel from './OwnerMfaPanel';
 
 interface BookingRecord {
   _id: string;
@@ -13,14 +14,27 @@ interface BookingRecord {
   children: number;
   childrenAges?: number[];
   accommodationType: 'PRIVATE_ROOM' | 'HALL';
-  accommodationId?: any;
-  bedIds?: any[];
+  accommodationId?: string | { _id?: string; name?: string; type?: string; description?: string; pricePerDay?: number };
+  bedIds?: Array<string | { _id?: string; bedNumber?: number; pricePerDay?: number }>;
   baseAmount: number;
   gstAmount: number;
   totalAmount: number;
-  paymentStatus: 'PENDING' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED';
+  paymentStatus: 'PENDING' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'FAILED';
+  paymentProvider?: string;
   paymentReference?: string;
-  bookingStatus: 'PENDING_PAYMENT' | 'PAYMENT_SUBMITTED' | 'CONFIRMATION_PENDING' | 'CONFIRMED' | 'COMPLETED' | 'REJECTED';
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  reconciliationStatus?: string;
+  bookingStatus:
+    | 'PENDING_PAYMENT'
+    | 'PAYMENT_SUBMITTED'
+    | 'CONFIRMATION_PENDING'
+    | 'RECONCILIATION_REQUIRED'
+    | 'CONFIRMED'
+    | 'COMPLETED'
+    | 'REJECTED'
+    | 'CANCELLED'
+    | 'EXPIRED';
   createdAt: string;
   adminNotes?: string;
 }
@@ -85,7 +99,7 @@ interface InventoryData {
   }>;
 }
 
-export const getBookingRoomDetails = (b: BookingRecord | null | undefined): { roomLabel: string; badgeColor: string; bgColor: string; borderColor: string; isHall: boolean } => {
+const getBookingRoomDetails = (b: BookingRecord | null | undefined): { roomLabel: string; badgeColor: string; bgColor: string; borderColor: string; isHall: boolean } => {
   if (!b) return { roomLabel: 'N/A', badgeColor: '#6B7280', bgColor: '#F3F4F6', borderColor: '#E5E7EB', isHall: false };
 
   const acc = b.accommodationId;
@@ -95,7 +109,7 @@ export const getBookingRoomDetails = (b: BookingRecord | null | undefined): { ro
   if (isHall) {
     if (Array.isArray(b.bedIds) && b.bedIds.length > 0) {
       const beds = b.bedIds
-        .map((bed: any) => {
+        .map((bed: string | { _id?: string; bedNumber?: number }) => {
           if (typeof bed === 'object' && bed !== null && 'bedNumber' in bed) {
             return `Bed #${bed.bedNumber}`;
           }
@@ -152,7 +166,24 @@ const OwnerDashboard: React.FC = () => {
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [inventory, setInventory] = useState<InventoryData | null>(null);
-  const [settings, setSettings] = useState<any>(null);
+  const [settings, setSettings] = useState<{
+    propertyName?: string;
+    phone?: string;
+    whatsapp?: string;
+    address?: string;
+    checkInTime?: string;
+    checkOutTime?: string;
+    contactPhone?: string;
+    whatsappNumber?: string;
+    gstEnabled?: boolean;
+    gstPercent?: number;
+    saturdayMultiplier?: number;
+    sundayMultiplier?: number;
+    termsAndConditions?: string;
+    upiId?: string;
+    upiName?: string;
+    mapUrl?: string;
+  } | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [roomFilter, setRoomFilter] = useState<string>('ALL');
@@ -163,20 +194,24 @@ const OwnerDashboard: React.FC = () => {
   // Detail Modal
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
 
-  const authHeaders = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`
-  };
+  const authHeaders = useCallback(
+    (): Record<string, string> => ({
+      'Content-Type': 'application/json',
+      ...(token && token !== 'cookie-session' ? { Authorization: `Bearer ${token}` } : {})
+    }),
+    [token]
+  );
 
   const fetchDashboardData = useCallback(async () => {
     if (!token) return;
     setLoading(true);
     try {
+      const headers = authHeaders();
       const [metricsRes, bookingsRes, invRes, settingsRes] = await Promise.all([
-        fetch(`${API_BASE}/admin/dashboard`, { headers: authHeaders }),
-        fetch(`${API_BASE}/admin/bookings`, { headers: authHeaders }),
-        fetch(`${API_BASE}/admin/inventory`, { headers: authHeaders }),
-        fetch(`${API_BASE}/admin/settings`, { headers: authHeaders })
+        fetch(`${API_BASE}/admin/dashboard`, { headers, credentials: 'include' }),
+        fetch(`${API_BASE}/admin/bookings`, { headers, credentials: 'include' }),
+        fetch(`${API_BASE}/admin/inventory`, { headers, credentials: 'include' }),
+        fetch(`${API_BASE}/admin/settings`, { headers, credentials: 'include' })
       ]);
 
       const [metricsData, bookingsData, invData, settingsData] = await Promise.all([
@@ -195,10 +230,13 @@ const OwnerDashboard: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, authHeaders]);
 
   useEffect(() => {
-    fetchDashboardData();
+    const timer = window.setTimeout(() => {
+      void fetchDashboardData();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchDashboardData]);
 
   // Actions
@@ -207,7 +245,8 @@ const OwnerDashboard: React.FC = () => {
     try {
       const res = await fetch(`${API_BASE}/admin/bookings/${id}/confirm`, {
         method: 'PATCH',
-        headers: authHeaders
+        headers: authHeaders(),
+        credentials: 'include'
       });
       const data = await res.json();
       if (data.success) {
@@ -227,7 +266,8 @@ const OwnerDashboard: React.FC = () => {
     try {
       const res = await fetch(`${API_BASE}/admin/bookings/${id}/verify-payment`, {
         method: 'PATCH',
-        headers: authHeaders,
+        headers: authHeaders(),
+        credentials: 'include',
         body: JSON.stringify({ utrReference: utr.trim() })
       });
       const data = await res.json();
@@ -248,7 +288,8 @@ const OwnerDashboard: React.FC = () => {
     try {
       const res = await fetch(`${API_BASE}/admin/bookings/${id}/reject`, {
         method: 'PATCH',
-        headers: authHeaders,
+        headers: authHeaders(),
+        credentials: 'include',
         body: JSON.stringify({ reason: reason.trim() })
       });
       const data = await res.json();
@@ -263,12 +304,42 @@ const OwnerDashboard: React.FC = () => {
     }
   };
 
+  const handleReconcile = async (
+    id: string,
+    resolution: 'RESOLVED_REASSIGNED' | 'RESOLVED_REFUND_NEEDED'
+  ) => {
+    const notes = prompt(
+      resolution === 'RESOLVED_REASSIGNED'
+        ? 'Enter reconciliation note (e.g. Assigned to available Room/Bed):'
+        : 'Enter refund reconciliation note (e.g. Initiated refund via Razorpay Dashboard):'
+    );
+    if (notes === null) return;
+    try {
+      const res = await fetch(`${API_BASE}/admin/bookings/${id}/reconcile`, {
+        method: 'PATCH',
+        headers: authHeaders(),
+        credentials: 'include',
+        body: JSON.stringify({ resolution, notes: notes.trim() })
+      });
+      const data = await res.json();
+      if (data.success) {
+        alert(data.message || 'Booking reconciled.');
+        fetchDashboardData();
+      } else {
+        alert('Reconciliation failed: ' + data.message);
+      }
+    } catch {
+      alert('Error reconciling booking.');
+    }
+  };
+
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to permanently delete this booking record? This action cannot be undone.')) return;
     try {
       const res = await fetch(`${API_BASE}/admin/bookings/${id}`, {
         method: 'DELETE',
-        headers: authHeaders
+        headers: authHeaders(),
+        credentials: 'include'
       });
       const data = await res.json();
       if (data.success) {
@@ -286,7 +357,8 @@ const OwnerDashboard: React.FC = () => {
     try {
       const res = await fetch(`${API_BASE}/admin/inventory/toggle`, {
         method: 'PATCH',
-        headers: authHeaders,
+        headers: authHeaders(),
+        credentials: 'include',
         body: JSON.stringify({ type, id })
       });
       const data = await res.json();
@@ -305,7 +377,8 @@ const OwnerDashboard: React.FC = () => {
     try {
       const res = await fetch(`${API_BASE}/admin/settings`, {
         method: 'PUT',
-        headers: authHeaders,
+        headers: authHeaders(),
+        credentials: 'include',
         body: JSON.stringify(settings)
       });
       const data = await res.json();
@@ -336,7 +409,7 @@ const OwnerDashboard: React.FC = () => {
   const hasBedNumber = (b: BookingRecord, bedNum: number) => {
     if (b.accommodationType !== 'HALL') return false;
     if (!Array.isArray(b.bedIds) || b.bedIds.length === 0) return false;
-    return b.bedIds.some((bed: any) => {
+    return b.bedIds.some((bed: string | { _id?: string; bedNumber?: number }) => {
       if (typeof bed === 'object' && bed !== null && 'bedNumber' in bed) {
         return bed.bedNumber === bedNum;
       }
@@ -888,7 +961,7 @@ const OwnerDashboard: React.FC = () => {
               color: activeTab === 'verification' ? '#FFFFFF' : 'var(--text-muted)'
             }}
           >
-            💳 Payment Verification ({bookings.filter(b => b.bookingStatus === 'PAYMENT_SUBMITTED' || b.bookingStatus === 'CONFIRMATION_PENDING').length})
+            💳 Payment Verification ({bookings.filter(b => b.bookingStatus === 'PAYMENT_SUBMITTED' || b.bookingStatus === 'CONFIRMATION_PENDING' || b.bookingStatus === 'RECONCILIATION_REQUIRED').length})
           </button>
           <button
             onClick={() => setActiveTab('rooms')}
@@ -974,7 +1047,8 @@ const OwnerDashboard: React.FC = () => {
                 >
                   <option value="ALL">All Statuses</option>
                   <option value="PAYMENT_SUBMITTED">Payment Submitted</option>
-                  <option value="CONFIRMATION_PENDING">Confirmation Pending</option>
+                  <option value="CONFIRMATION_PENDING">Confirmation Pending (Paid)</option>
+                  <option value="RECONCILIATION_REQUIRED">Reconciliation Required</option>
                   <option value="CONFIRMED">Confirmed</option>
                   <option value="PENDING_PAYMENT">Pending Payment</option>
                   <option value="REJECTED">Rejected</option>
@@ -1224,21 +1298,41 @@ const OwnerDashboard: React.FC = () => {
               Payment Verification Stream
             </h2>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '1.5rem' }}>
-              Review customer-submitted UPI / PhonePe UTR transactions. Verify against bank account before calling customer to confirm booking.
+              Review Razorpay verified payments awaiting owner confirmation, late-payment reconciliation items, and submitted UTR references before final room approval.
             </p>
 
-            {bookings.filter(b => b.bookingStatus === 'PAYMENT_SUBMITTED' || b.paymentStatus === 'SUBMITTED').length === 0 ? (
+            {bookings.filter(
+              (b) =>
+                b.bookingStatus === 'PAYMENT_SUBMITTED' ||
+                b.bookingStatus === 'CONFIRMATION_PENDING' ||
+                b.bookingStatus === 'RECONCILIATION_REQUIRED' ||
+                b.paymentStatus === 'SUBMITTED'
+            ).length === 0 ? (
               <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-                <p style={{ fontSize: '1.1rem' }}>🎉 No pending payment submissions right now. All caught up!</p>
+                <p style={{ fontSize: '1.1rem' }}>🎉 No pending payment confirmations or reconciliations right now.</p>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                 {bookings
-                  .filter(b => b.bookingStatus === 'PAYMENT_SUBMITTED' || b.paymentStatus === 'SUBMITTED')
+                  .filter(
+                    (b) =>
+                      b.bookingStatus === 'PAYMENT_SUBMITTED' ||
+                      b.bookingStatus === 'CONFIRMATION_PENDING' ||
+                      b.bookingStatus === 'RECONCILIATION_REQUIRED' ||
+                      b.paymentStatus === 'SUBMITTED'
+                  )
                   .map((b) => {
                     const roomDetails = getBookingRoomDetails(b);
+                    const isReconcile = b.bookingStatus === 'RECONCILIATION_REQUIRED';
                     return (
-                      <div key={b._id} className="card" style={{ padding: '1.25rem', borderLeft: '4px solid #2563EB' }}>
+                      <div
+                        key={b._id}
+                        className="card"
+                        style={{
+                          padding: '1.25rem',
+                          borderLeft: isReconcile ? '4px solid #D97706' : '4px solid #2563EB'
+                        }}
+                      >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
                           <div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
@@ -1257,16 +1351,30 @@ const OwnerDashboard: React.FC = () => {
                               }}>
                                 {roomDetails.isHall ? '🛌' : '🛏️'} {roomDetails.roomLabel}
                               </span>
+                              <span style={{
+                                padding: '0.2rem 0.55rem',
+                                borderRadius: '4px',
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                backgroundColor: isReconcile ? '#FEF3C7' : '#DBEAFE',
+                                color: isReconcile ? '#92400E' : '#1E40AF'
+                              }}>
+                                {isReconcile
+                                  ? 'Reconciliation Required (Late Payment)'
+                                  : b.paymentStatus === 'VERIFIED'
+                                    ? 'Paid — Awaiting Owner Confirmation'
+                                    : b.bookingStatus}
+                              </span>
                             </div>
                             <p style={{ margin: '0.2rem 0', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
                               Booking ID: <strong>{b.bookingId}</strong> | Phone: <strong>{b.phone}</strong> | Stay: {new Date(b.checkIn).toLocaleDateString()}
                             </p>
-                            <div style={{ backgroundColor: '#EFF6FF', padding: '0.5rem 0.75rem', borderRadius: '6px', margin: '0.5rem 0' }}>
-                              <span style={{ fontSize: '0.85rem', color: '#1E40AF' }}>
-                                Submitted UTR / Ref: <strong>{b.paymentReference || 'Not provided'}</strong>
+                            <div style={{ backgroundColor: isReconcile ? '#FFFBEB' : '#EFF6FF', padding: '0.5rem 0.75rem', borderRadius: '6px', margin: '0.5rem 0' }}>
+                              <span style={{ fontSize: '0.85rem', color: isReconcile ? '#92400E' : '#1E40AF' }}>
+                                Payment Ref / Razorpay ID: <strong>{b.razorpayPaymentId || b.paymentReference || 'Not provided'}</strong>
                               </span>
-                              <div style={{ fontSize: '0.85rem', color: '#1E40AF', marginTop: '0.2rem' }}>
-                                Amount Expected: <strong>₹{b.totalAmount}</strong>
+                              <div style={{ fontSize: '0.85rem', color: isReconcile ? '#92400E' : '#1E40AF', marginTop: '0.2rem' }}>
+                                Amount: <strong>₹{b.totalAmount}</strong> ({b.paymentProvider || 'Gateway'})
                               </div>
                             </div>
                           </div>
@@ -1275,20 +1383,41 @@ const OwnerDashboard: React.FC = () => {
                           <a href={`tel:${b.phone}`} className="btn btn-secondary" style={{ padding: '0.45rem 0.85rem', fontSize: '0.85rem' }}>
                             📞 Call
                           </a>
-                          <button
-                            onClick={() => handleConfirm(b._id)}
-                            className="btn btn-primary"
-                            style={{ padding: '0.45rem 0.85rem', fontSize: '0.85rem', backgroundColor: '#15803D' }}
-                          >
-                            ✅ Verify & Confirm
-                          </button>
-                          <button
-                            onClick={() => handleReject(b._id)}
-                            className="btn"
-                            style={{ padding: '0.45rem 0.85rem', fontSize: '0.85rem', backgroundColor: '#FEE2E2', color: '#991B1B' }}
-                          >
-                            Reject
-                          </button>
+                          {isReconcile ? (
+                            <>
+                              <button
+                                onClick={() => handleReconcile(b._id, 'RESOLVED_REASSIGNED')}
+                                className="btn btn-primary"
+                                style={{ padding: '0.45rem 0.85rem', fontSize: '0.85rem', backgroundColor: '#15803D' }}
+                              >
+                                ✅ Resolve &amp; Confirm Stay
+                              </button>
+                              <button
+                                onClick={() => handleReconcile(b._id, 'RESOLVED_REFUND_NEEDED')}
+                                className="btn"
+                                style={{ padding: '0.45rem 0.85rem', fontSize: '0.85rem', backgroundColor: '#FEF3C7', color: '#92400E' }}
+                              >
+                                Mark Refund Needed
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                onClick={() => handleConfirm(b._id)}
+                                className="btn btn-primary"
+                                style={{ padding: '0.45rem 0.85rem', fontSize: '0.85rem', backgroundColor: '#15803D' }}
+                              >
+                                ✅ Approve &amp; Confirm
+                              </button>
+                              <button
+                                onClick={() => handleReject(b._id)}
+                                className="btn"
+                                style={{ padding: '0.45rem 0.85rem', fontSize: '0.85rem', backgroundColor: '#FEE2E2', color: '#991B1B' }}
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1691,6 +1820,8 @@ const OwnerDashboard: React.FC = () => {
                 💾 Save Property Settings
               </button>
             </form>
+
+            <OwnerMfaPanel authHeaders={authHeaders} />
           </div>
         )}
 

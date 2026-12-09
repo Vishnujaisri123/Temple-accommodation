@@ -4,7 +4,7 @@ import cookieParser from 'cookie-parser';
 import bcrypt from 'bcryptjs';
 import { connectDB } from './config/db';
 import { enforceEnvironmentSecurity } from './config/envValidator';
-import { httpsEnforcer } from './middleware/httpsEnforcer';
+import { httpsEnforcer, noCachePrivateMiddleware } from './middleware/httpsEnforcer';
 import { securityAuditMiddleware } from './middleware/securityAuditMiddleware';
 import { generalApiRateLimiter } from './middleware/rateLimiter';
 import { securityLogger } from './utils/securityLogger';
@@ -64,7 +64,15 @@ app.use(cors({
 }));
 
 app.use(cookieParser());
-app.use(express.json({ limit: '1mb' })); // Defend against oversized JSON payloads
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req: any, _res, buf) => {
+      // Preserve exact raw payload buffer for Razorpay webhook HMAC-SHA256 verification
+      req.rawBody = buf;
+    }
+  })
+); // Defend against oversized JSON payloads
 
 // 6. Strict File Upload & Path Traversal Guard
 app.use(fileUploadSecurityMiddleware);
@@ -167,8 +175,8 @@ if (process.env.NODE_ENV !== 'test') {
 // 9. API Routes
 app.use('/api/accommodations', accommodationRoutes);
 app.use('/api/bookings', bookingRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/payments', paymentRoutes);
+app.use('/api/admin', noCachePrivateMiddleware, adminRoutes);
+app.use('/api/payments', noCachePrivateMiddleware, paymentRoutes);
 app.use('/api/ai', aiRoutes);
 
 app.get('/api/health', (_req, res) => {

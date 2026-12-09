@@ -1,31 +1,24 @@
 import React, { useRef, useEffect, useState, Suspense, useCallback, Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { useGLTF, Html, useProgress } from '@react-three/drei';
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { MeshoptDecoder } from 'meshoptimizer';
-import { useSmoothScroll } from '../common/SmoothScrollProvider';
+import { useSmoothScroll } from '../common/smoothScrollContext';
+import {
+  TEMPLE_MODEL_PATH,
+  SWAMY_MODEL_PATH,
+  FALLBACK_HERO_IMAGE
+} from './templeAssets';
+import { PROPERTY_PHONE_E164 } from '../../config/siteConfig';
 
 gsap.registerPlugin(ScrollTrigger);
 
-// ----------------------------------------------------
-// 0. Asset Paths & Meshopt Decoder Configuration
-// Ensures correct resolution in local dev, subdirectories, and production deployment.
-// ----------------------------------------------------
-export const getAssetUrl = (relativePath: string): string => {
-  const base = import.meta.env.BASE_URL || '/';
-  const cleanBase = base.endsWith('/') ? base : `${base}/`;
-  const cleanPath = relativePath.startsWith('/') ? relativePath.slice(1) : relativePath;
-  return `${cleanBase}${cleanPath}`;
-};
-
-export const TEMPLE_MODEL_PATH = getAssetUrl('models/temple.glb');
-export const SWAMY_MODEL_PATH = getAssetUrl('models/swamy.glb');
-
 // Configure GLTFLoader to decode EXT_meshopt_compression using meshoptimizer
-const configureGLTFLoader = (loader: any) => {
+const configureGLTFLoader = (loader: { setMeshoptDecoder?: (decoder: typeof MeshoptDecoder) => void }) => {
   if (loader && typeof loader.setMeshoptDecoder === 'function') {
     loader.setMeshoptDecoder(MeshoptDecoder);
   }
@@ -364,11 +357,12 @@ export class ThreeErrorBoundary extends Component<ErrorBoundaryProps, ErrorBound
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('🕉️ [ThreeErrorBoundary] 3D Canvas error occurred:', error, errorInfo);
+    if (import.meta.env.DEV) {
+      console.error('3D Canvas error caught:', error, errorInfo);
+    }
   }
 
   retry = () => {
-    // Clear useGLTF cache for both models before retrying
     useGLTF.clear(TEMPLE_MODEL_PATH);
     useGLTF.clear(SWAMY_MODEL_PATH);
     this.setState({ hasError: false, error: null });
@@ -383,197 +377,135 @@ export class ThreeErrorBoundary extends Component<ErrorBoundaryProps, ErrorBound
 }
 
 // ----------------------------------------------------
-// 5. Fallback View for Error or WebGL Unsupported
+// 5. Static Property-Photo Fallback Hero (No WebGL diagnostics or errors exposed)
 // ----------------------------------------------------
 interface FallbackProps {
-  title?: string;
-  message?: string;
-  error?: Error | null;
-  onRetry?: () => void;
   onContinue?: () => void;
-  diagnostics?: {
-    webglSupported: boolean;
-    webglRenderer: string;
-    templeUrl: string;
-    templeStatus?: string;
-    swamyUrl: string;
-    swamyStatus?: string;
-  };
 }
 
-const TempleFallbackHero: React.FC<FallbackProps> = ({
-  title = 'Sri Venkateswara Swamy Temple, Vadapalli',
-  message = 'Welcome to the sacred abode of Sri Venkateswara Swamy. Explore and book comfortable temple accommodations just 200 meters from the temple.',
-  error,
-  onRetry,
-  onContinue,
-  diagnostics
-}) => {
-  const [showDetails, setShowDetails] = useState(false);
-
+const TempleFallbackHero: React.FC<FallbackProps> = ({ onContinue }) => {
   return (
     <div
       style={{
         position: 'relative',
         width: '100%',
-        minHeight: '100vh',
-        backgroundColor: '#120C0A',
-        backgroundImage: 'radial-gradient(circle at 50% 40%, rgba(197, 160, 89, 0.15) 0%, rgba(18, 12, 10, 0.95) 100%)',
+        minHeight: '88vh',
+        backgroundColor: '#1A1715',
+        backgroundImage: `linear-gradient(to bottom, rgba(26, 23, 21, 0.58) 0%, rgba(26, 23, 21, 0.72) 60%, rgba(26, 23, 21, 0.92) 100%), url(${FALLBACK_HERO_IMAGE})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '3rem 1.5rem',
-        color: '#FFFDF9',
+        padding: '4.5rem 1.5rem',
+        color: '#F7F4ED',
         textAlign: 'center'
       }}
     >
       <div
         style={{
-          maxWidth: '720px',
-          backgroundColor: 'rgba(26, 18, 16, 0.88)',
-          backdropFilter: 'blur(12px)',
-          border: '1.5px solid #C5A059',
-          borderRadius: '20px',
-          padding: '2.5rem 2rem',
-          boxShadow: '0 25px 60px rgba(0,0,0,0.7)'
+          maxWidth: '760px',
+          backgroundColor: 'rgba(26, 23, 21, 0.82)',
+          border: '1px solid rgba(165, 138, 92, 0.55)',
+          borderRadius: '2px',
+          padding: '3rem 2rem',
+          boxShadow: '0 24px 60px rgba(0,0,0,0.45)'
         }}
       >
         <div
           style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-            backgroundColor: 'rgba(197, 160, 89, 0.2)',
-            border: '1px solid #C5A059',
-            padding: '0.4rem 1.25rem',
-            borderRadius: '9999px',
-            color: '#FFD700',
             fontFamily: 'var(--font-telugu)',
-            fontSize: '1.05rem',
-            marginBottom: '1rem'
+            color: '#A58A5C',
+            fontSize: '1.08rem',
+            letterSpacing: '0.04em',
+            marginBottom: '0.75rem'
           }}
         >
-          <span>🪔</span> వాడపల్లి శ్రీ వేంకటేశ్వర స్వామి సన్నిధి
+          వాడపల్లి శ్రీ వేంకటేశ్వర స్వామి సన్నిధి
         </div>
 
         <h1
           className="heading-serif"
           style={{
-            fontSize: 'clamp(2rem, 4.5vw, 3.2rem)',
-            color: '#FFFDF9',
-            lineHeight: 1.2,
-            marginBottom: '1rem'
+            fontSize: 'clamp(2.1rem, 4.5vw, 3.4rem)',
+            color: '#F7F4ED',
+            lineHeight: 1.18,
+            marginBottom: '1rem',
+            fontWeight: 500
           }}
         >
-          {title}
+          Venkata Durga Rooms (VDR)
         </h1>
 
         <p
           style={{
             fontSize: '1.05rem',
-            color: '#F5EFEB',
-            lineHeight: 1.65,
-            marginBottom: '2rem'
+            color: '#E8DFD0',
+            lineHeight: 1.7,
+            marginBottom: '2.25rem',
+            maxWidth: '600px',
+            marginLeft: 'auto',
+            marginRight: 'auto',
+            fontWeight: 300
           }}
         >
-          {message}
+          Peaceful pilgrim accommodation just 200 meters from Sri Venkateswara Swamy Temple, Vadapalli. Private suites and community hall beds in 12-hour darshan intervals.
         </p>
 
-        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '0.85rem', justifyContent: 'center', flexWrap: 'wrap' }}>
           {onContinue && (
             <button
+              type="button"
               onClick={onContinue}
-              className="btn btn-primary"
+              className="btn btn-gold"
               style={{
-                padding: '0.75rem 1.75rem',
-                fontSize: '0.95rem',
-                backgroundColor: '#701A1E',
-                border: '1px solid #C5A059',
-                boxShadow: '0 4px 14px rgba(112, 26, 30, 0.5)'
+                padding: '0.85rem 1.85rem',
+                fontSize: '0.84rem',
+                letterSpacing: '0.1em'
               }}
             >
-              📅 Explore Accommodations ↓
+              Check Availability &amp; Dates ↓
             </button>
           )}
 
-          {onRetry && (
-            <button
-              onClick={onRetry}
-              className="btn btn-secondary"
-              style={{
-                padding: '0.75rem 1.5rem',
-                fontSize: '0.95rem',
-                borderColor: '#C5A059',
-                color: '#FFD700'
-              }}
-            >
-              🔄 Retry 3D Virtual Darshan
-            </button>
-          )}
+          <Link
+            to="/rooms"
+            className="btn btn-primary"
+            style={{
+              padding: '0.85rem 1.85rem',
+              fontSize: '0.84rem',
+              letterSpacing: '0.1em'
+            }}
+          >
+            View Accommodations
+          </Link>
 
-          <a
-            href="https://wa.me/918555085539?text=Namaste,%20I%20would%20like%20to%20inquire%20about%20temple%20accommodation."
-            target="_blank"
-            rel="noreferrer"
+          <Link
+            to="/book/room-1"
             className="btn btn-secondary"
             style={{
-              padding: '0.75rem 1.5rem',
-              fontSize: '0.95rem',
-              borderColor: 'rgba(197, 160, 89, 0.5)',
-              color: '#FFFDF9'
+              padding: '0.85rem 1.5rem',
+              fontSize: '0.84rem',
+              borderColor: '#A58A5C',
+              color: '#F7F4ED'
             }}
           >
-            💬 WhatsApp Support
-          </a>
-        </div>
+            Reserve Stay
+          </Link>
 
-        {/* Developer Diagnostics Toggle */}
-        <div style={{ marginTop: '2rem', borderTop: '1px solid rgba(197, 160, 89, 0.2)', paddingTop: '1rem' }}>
-          <button
-            type="button"
-            onClick={() => setShowDetails(prev => !prev)}
+          <a
+            href={`tel:${PROPERTY_PHONE_E164}`}
+            className="btn btn-secondary"
             style={{
-              background: 'none',
-              border: 'none',
-              color: '#A0AEC0',
-              fontSize: '0.78rem',
-              cursor: 'pointer',
-              textDecoration: 'underline'
+              padding: '0.85rem 1.5rem',
+              fontSize: '0.84rem',
+              borderColor: 'rgba(232, 223, 208, 0.45)',
+              color: '#E8DFD0'
             }}
           >
-            {showDetails ? 'Hide Diagnostics ▲' : 'Show Deployment Diagnostics ▼'}
-          </button>
-
-          {showDetails && (
-            <div
-              style={{
-                marginTop: '0.75rem',
-                padding: '0.85rem',
-                backgroundColor: 'rgba(0, 0, 0, 0.5)',
-                borderRadius: '8px',
-                textAlign: 'left',
-                fontSize: '0.75rem',
-                fontFamily: 'monospace',
-                color: '#E2E8F0',
-                maxHeight: '220px',
-                overflowY: 'auto',
-                lineHeight: 1.5
-              }}
-            >
-              <div><strong>WebGL Supported:</strong> {diagnostics?.webglSupported ? 'Yes' : 'No'}</div>
-              <div><strong>WebGL Renderer:</strong> {diagnostics?.webglRenderer || 'Unknown'}</div>
-              <div style={{ marginTop: '0.4rem' }}><strong>Temple Model:</strong> {diagnostics?.templeUrl}</div>
-              {diagnostics?.templeStatus && <div><strong>Temple Fetch:</strong> {diagnostics.templeStatus}</div>}
-              <div style={{ marginTop: '0.4rem' }}><strong>Swamy Model:</strong> {diagnostics?.swamyUrl}</div>
-              {diagnostics?.swamyStatus && <div><strong>Swamy Fetch:</strong> {diagnostics.swamyStatus}</div>}
-              {error && (
-                <div style={{ marginTop: '0.5rem', color: '#FC8181' }}>
-                  <strong>Error:</strong> {error.message}
-                </div>
-              )}
-            </div>
-          )}
+            Call for directions
+          </a>
         </div>
       </div>
     </div>
@@ -582,8 +514,6 @@ const TempleFallbackHero: React.FC<FallbackProps> = ({
 
 // ----------------------------------------------------
 // 6. Main Exported Cinematic Journey Component
-// Refactored for Zero React Re-renders During Scrolling:
-// All overlays and progress animations update directly via lightweight DOM refs.
 // ----------------------------------------------------
 interface CinematicTempleJourneyProps {
   onExploreClick?: () => void;
@@ -591,6 +521,18 @@ interface CinematicTempleJourneyProps {
 }
 
 const FRONT_VIEW_ANGLE = -Math.PI / 2; // Default true Front Entrance facing camera
+
+const detectWebGLSupport = (): boolean => {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return false;
+  }
+  try {
+    const testCanvas = document.createElement('canvas');
+    return Boolean(testCanvas.getContext('webgl2') || testCanvas.getContext('webgl'));
+  } catch {
+    return false;
+  }
+};
 
 const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookClick }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -607,24 +549,11 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
   const bottomGradientRef = useRef<HTMLDivElement>(null);
 
   const [activeAngleLabel, setActiveAngleLabel] = useState<string>('Front Entrance');
-  const [webglSupported, setWebglSupported] = useState<boolean>(true);
+  const [webglSupported] = useState<boolean>(detectWebGLSupport);
   const [isInView, setIsInView] = useState<boolean>(true);
   const [isDocumentVisible, setIsDocumentVisible] = useState<boolean>(
     typeof document !== 'undefined' ? document.visibilityState === 'visible' : true
   );
-  const [diagnostics, setDiagnostics] = useState<{
-    webglSupported: boolean;
-    webglRenderer: string;
-    templeUrl: string;
-    templeStatus?: string;
-    swamyUrl: string;
-    swamyStatus?: string;
-  }>({
-    webglSupported: true,
-    webglRenderer: 'Detecting...',
-    templeUrl: TEMPLE_MODEL_PATH,
-    swamyUrl: SWAMY_MODEL_PATH
-  });
 
   // Tab visibility listener: halt 3D render loop when tab is hidden or minimized
   useEffect(() => {
@@ -699,57 +628,6 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
       const opGrad = p > 0.82 ? Math.min(1, (p - 0.82) / 0.15) : 0;
       bottomGradientRef.current.style.opacity = opGrad.toFixed(3);
     }
-  }, []);
-
-  // Preflight asset & WebGL inspection on mount
-  useEffect(() => {
-    let hasWebGL = false;
-    let rendererName = 'Not Available';
-    try {
-      const testCanvas = document.createElement('canvas');
-      const gl = testCanvas.getContext('webgl2') || testCanvas.getContext('webgl');
-      if (gl) {
-        hasWebGL = true;
-        const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
-        rendererName = debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : 'Generic WebGL';
-      }
-    } catch {
-      hasWebGL = false;
-    }
-
-    setWebglSupported(hasWebGL);
-
-    const runPreflight = async () => {
-      let tStatus = 'Checking...';
-      let sStatus = 'Checking...';
-
-      try {
-        const respT = await fetch(TEMPLE_MODEL_PATH, { method: 'HEAD' });
-        const cTypeT = respT.headers.get('content-type') || '';
-        tStatus = `Status ${respT.status} (${cTypeT || 'no-type'})`;
-      } catch (err) {
-        tStatus = `Network failed: ${err instanceof Error ? err.message : String(err)}`;
-      }
-
-      try {
-        const respS = await fetch(SWAMY_MODEL_PATH, { method: 'HEAD' });
-        const cTypeS = respS.headers.get('content-type') || '';
-        sStatus = `Status ${respS.status} (${cTypeS || 'no-type'})`;
-      } catch (err) {
-        sStatus = `Network failed: ${err instanceof Error ? err.message : String(err)}`;
-      }
-
-      setDiagnostics({
-        webglSupported: hasWebGL,
-        webglRenderer: rendererName,
-        templeUrl: TEMPLE_MODEL_PATH,
-        templeStatus: tStatus,
-        swamyUrl: SWAMY_MODEL_PATH,
-        swamyStatus: sStatus
-      });
-    };
-
-    runPreflight();
   }, []);
 
   // ScrollTrigger Setup: Zero React State Updates, High Performance Direct DOM Sync
@@ -828,7 +706,9 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
     isDragging.current = false;
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
-    } catch {}
+    } catch {
+      // Ignore if pointer capture already released
+    }
   };
 
   const { scrollTo } = useSmoothScroll();
@@ -841,30 +721,14 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
     }
   };
 
-  // Graceful fallback if WebGL is disabled or unsupported in browser
+  // Graceful static property-photo fallback if WebGL is unsupported
   if (!webglSupported) {
-    return (
-      <TempleFallbackHero
-        title="Experience Sri Venkateswara Swamy Temple, Vadapalli"
-        message="Your browser hardware does not currently support WebGL 3D rendering. All booking functionalities, rooms, and pooja timings remain fully available below."
-        onContinue={handleContinueToBooking}
-        diagnostics={diagnostics}
-      />
-    );
+    return <TempleFallbackHero onContinue={handleContinueToBooking} />;
   }
 
   return (
     <ThreeErrorBoundary
-      fallback={(error, retry) => (
-        <TempleFallbackHero
-          title="Virtual Darshan Temporarily Unavailable"
-          message="We are preparing the 3D temple journey. You can proceed directly to explore and book available accommodations."
-          error={error}
-          onRetry={retry}
-          onContinue={handleContinueToBooking}
-          diagnostics={diagnostics}
-        />
-      )}
+      fallback={() => <TempleFallbackHero onContinue={handleContinueToBooking} />}
     >
       <section
         ref={containerRef}

@@ -1,29 +1,14 @@
-import React, { createContext, useContext, useEffect, useRef, useState, useCallback, memo } from 'react';
+import React, { useEffect, useRef, useState, useCallback, memo } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import Lenis from 'lenis';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { SmoothScrollContext } from './smoothScrollContext';
 
 gsap.registerPlugin(ScrollTrigger);
 
-interface SmoothScrollContextType {
-  lenis: Lenis | null;
-  scrollTo: (
-    target: string | number | HTMLElement,
-    options?: { offset?: number; duration?: number; immediate?: boolean }
-  ) => void;
-}
-
-const SmoothScrollContext = createContext<SmoothScrollContextType>({
-  lenis: null,
-  scrollTo: () => {}
-});
-
-export const useSmoothScroll = () => useContext(SmoothScrollContext);
-
 // Isolated Floating 'Return to Darshan' Button
-// Renders and updates independently to completely avoid re-rendering SmoothScrollProvider
 const ScrollToTopButton = memo(({ scrollTo }: { scrollTo: (target: number, options?: { duration?: number }) => void }) => {
   const [show, setShow] = useState(false);
 
@@ -52,7 +37,7 @@ const ScrollToTopButton = memo(({ scrollTo }: { scrollTo: (target: number, optio
     <button
       type="button"
       onClick={() => scrollTo(0, { duration: 1.4 })}
-      aria-label="Return to Virtual Temple Darshan"
+      aria-label="Return to top of page"
       style={{
         position: 'fixed',
         bottom: '2rem',
@@ -61,30 +46,22 @@ const ScrollToTopButton = memo(({ scrollTo }: { scrollTo: (target: number, optio
         display: 'inline-flex',
         alignItems: 'center',
         gap: '0.5rem',
-        backgroundColor: '#701A1E',
-        color: '#FFD700',
-        border: '1.5px solid #C5A059',
-        borderRadius: '9999px',
+        backgroundColor: '#49382B',
+        color: '#F7F4ED',
+        border: '1px solid #A58A5C',
+        borderRadius: '2px',
         padding: '0.65rem 1.25rem',
-        fontSize: '0.88rem',
-        fontWeight: 600,
+        fontSize: '0.82rem',
+        letterSpacing: '0.06em',
+        textTransform: 'uppercase',
+        fontWeight: 500,
         cursor: 'pointer',
-        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
-        backdropFilter: 'blur(8px)',
-        transition: 'transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease',
+        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.25)',
+        transition: 'transform 0.2s ease, box-shadow 0.2s ease',
         animation: 'fadeInUp 0.3s ease-out forwards'
       }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.transform = 'translateY(-3px) scale(1.03)';
-        e.currentTarget.style.boxShadow = '0 12px 28px rgba(112, 26, 30, 0.55)';
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.transform = 'translateY(0) scale(1)';
-        e.currentTarget.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.45)';
-      }}
     >
-      <span>🛕</span>
-      <span>Return to Darshan ↑</span>
+      <span>Back to Top ↑</span>
     </button>
   );
 });
@@ -99,38 +76,32 @@ export const SmoothScrollProvider: React.FC<SmoothScrollProviderProps> = ({ chil
   const location = useLocation();
 
   useEffect(() => {
-    // 1. Initialize Lenis for luxurious, inertia-damped smooth scrolling
     const lenis = new Lenis({
       duration: 1.15,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)), // Exponential ease-out for organic deceleration
+      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       orientation: 'vertical',
       gestureOrientation: 'vertical',
       smoothWheel: true,
       wheelMultiplier: 1.0,
-      touchMultiplier: 1.0, // Clean 1:1 responsive touch scrolling on mobile
+      touchMultiplier: 1.0,
       infinite: false
     });
 
     lenisRef.current = lenis;
-    setLenisInstance(lenis);
+    const initTimer = window.setTimeout(() => setLenisInstance(lenis), 0);
 
-    // 2. Synchronize Lenis with GSAP ScrollTrigger without triggering React state re-renders
     const handleScroll = () => {
       ScrollTrigger.update();
     };
-
     lenis.on('scroll', handleScroll);
 
-    // 3. Connect to GSAP ticker for unified 60/120Hz render loop
     const updateTicker = (time: number) => {
       lenis.raf(time * 1000);
     };
 
     gsap.ticker.add(updateTicker);
-    // Smooth lag recovery window: prevents sudden frame hitching when CPU or GC runs
     gsap.ticker.lagSmoothing(500, 33);
 
-    // 4. Handle standard anchor clicks across the app smoothly
     const handleAnchorClick = (e: MouseEvent) => {
       const target = (e.target as HTMLElement).closest('a');
       if (!target) return;
@@ -139,7 +110,7 @@ export const SmoothScrollProvider: React.FC<SmoothScrollProviderProps> = ({ chil
         const elem = document.querySelector(href);
         if (elem) {
           e.preventDefault();
-          lenis.scrollTo(elem as HTMLElement, { offset: -40, duration: 1.3 });
+          lenis.scrollTo(elem as HTMLElement, { offset: -64, duration: 1.2 });
         }
       }
     };
@@ -147,6 +118,7 @@ export const SmoothScrollProvider: React.FC<SmoothScrollProviderProps> = ({ chil
     document.addEventListener('click', handleAnchorClick);
 
     return () => {
+      window.clearTimeout(initTimer);
       document.removeEventListener('click', handleAnchorClick);
       gsap.ticker.remove(updateTicker);
       lenis.destroy();
@@ -154,14 +126,36 @@ export const SmoothScrollProvider: React.FC<SmoothScrollProviderProps> = ({ chil
     };
   }, []);
 
-  // Reset scroll smoothly or immediately on route change
+  // Scroll to target hash section (e.g. /#location, /#facilities) or reset to top
   useEffect(() => {
+    if (location.hash) {
+      let attempts = 0;
+      const tryScrollToHash = () => {
+        const elem = document.querySelector(location.hash);
+        if (elem) {
+          if (lenisRef.current) {
+            lenisRef.current.scrollTo(elem as HTMLElement, { offset: -64, duration: 1.0 });
+          } else {
+            elem.scrollIntoView({ behavior: 'smooth' });
+          }
+          return;
+        }
+        attempts += 1;
+        if (attempts < 10) {
+          window.setTimeout(tryScrollToHash, 80);
+        }
+      };
+      const timer = window.setTimeout(tryScrollToHash, 50);
+      return () => window.clearTimeout(timer);
+    }
+
     if (lenisRef.current) {
       lenisRef.current.scrollTo(0, { immediate: true });
-    } else {
+    } else if (typeof window !== 'undefined') {
       window.scrollTo(0, 0);
     }
-  }, [location.pathname]);
+    return undefined;
+  }, [location.pathname, location.hash]);
 
   const scrollTo = useCallback((
     target: string | number | HTMLElement,

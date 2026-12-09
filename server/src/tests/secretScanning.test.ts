@@ -174,6 +174,9 @@ async function runSecretScanningAudit() {
     password: 'superSecretPassword123!',
     token: 'jwt.token.here',
     phonepe_salt_key: '099eb0cd-02cf-4e2a-8aca-3e6c6aff0399',
+    razorpay_key_secret: 'rzp_secret_example_12345',
+    razorpay_webhook_secret: 'whsec_example_67890',
+    razorpay_signature: 'sig_hmac_example_abcde',
     authorization: 'Bearer secret_token',
     userNote: 'Devotee accommodation requested'
   };
@@ -182,8 +185,28 @@ async function runSecretScanningAudit() {
   assert(sanitized.password === '[REDACTED_SECRET]', 'password field is redacted');
   assert(sanitized.token === '[REDACTED_SECRET]', 'token field is redacted');
   assert(sanitized.phonepe_salt_key === '[REDACTED_SECRET]', 'phonepe_salt_key is redacted');
+  assert(sanitized.razorpay_key_secret === '[REDACTED_SECRET]', 'razorpay_key_secret is redacted');
+  assert(sanitized.razorpay_webhook_secret === '[REDACTED_SECRET]', 'razorpay_webhook_secret is redacted');
+  assert(sanitized.razorpay_signature === '[REDACTED_SECRET]', 'razorpay_signature is redacted');
   assert(sanitized.authorization === '[REDACTED_SECRET]', 'authorization header is redacted');
   assert(sanitized.userNote === 'Devotee accommodation requested', 'Non-sensitive data is preserved in logs');
+
+  // =========================================================================
+  // Scenario 7: Razorpay & Server Secret Hygiene in Frontend Codebase
+  // =========================================================================
+  console.log('\n--- Scenario 7: Razorpay Secret Leak Prevention Across Frontend ---');
+  let foundRazorpaySecretInFrontend = false;
+  for (const filePath of webFiles) {
+    const content = fs.readFileSync(filePath, 'utf-8');
+    if (
+      /rzp_live_[A-Za-z0-9]{10,}/i.test(content) ||
+      /RAZORPAY_KEY_SECRET|RAZORPAY_WEBHOOK_SECRET|RAZORPAY_LIVE_ENABLED/i.test(content)
+    ) {
+      console.error(`  ❌ Found Razorpay secret or server-only env reference in frontend: ${filePath}`);
+      foundRazorpaySecretInFrontend = true;
+    }
+  }
+  assert(!foundRazorpaySecretInFrontend, 'Frontend source never exposes Razorpay secret keys or server-only env vars');
 
   // =========================================================================
   // SUMMARY

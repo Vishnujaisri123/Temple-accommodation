@@ -1,6 +1,7 @@
 import React, { Suspense, useRef, useState, useEffect } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, useGLTF, Center, Html } from '@react-three/drei';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 
 // ----------------------------------------------------
@@ -117,8 +118,10 @@ class TempleErrorBoundary extends React.Component<
     return { hasError: true };
   }
 
-  componentDidCatch(error: any) {
-    console.warn('Temple 3D View Error:', error);
+  componentDidCatch(error: Error) {
+    if (import.meta.env.DEV) {
+      console.warn('Temple 3D View Error:', error);
+    }
   }
 
   render() {
@@ -138,17 +141,13 @@ interface TempleCanvasProps {
 }
 
 const TempleCanvas: React.FC<TempleCanvasProps> = ({ style }) => {
-  const [autoRotate, setAutoRotate] = useState(true);
-  const controlsRef = useRef<any>(null);
-  const [isTouchDevice, setIsTouchDevice] = useState(false);
-
-  useEffect(() => {
-    setIsTouchDevice('ontouchstart' in window || navigator.maxTouchPoints > 0);
-    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (mediaQuery.matches) {
-      setAutoRotate(false);
-    }
-  }, []);
+  const [autoRotate, setAutoRotate] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? !window.matchMedia('(prefers-reduced-motion: reduce)').matches : true
+  );
+  const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const [isTouchDevice] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? 'ontouchstart' in window || navigator.maxTouchPoints > 0 : false
+  );
 
   const handleResetCamera = () => {
     if (controlsRef.current) {

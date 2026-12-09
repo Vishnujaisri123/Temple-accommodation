@@ -1,13 +1,20 @@
 import { Router, Request, Response } from 'express';
 import { Booking } from '../models/Booking';
 import { PaymentAuditLog } from '../models/PaymentAuditLog';
+import { WebhookEvent } from '../models/WebhookEvent';
 import { PhonePeService } from '../services/PhonePeService';
+import { RazorpayService } from '../services/RazorpayService';
 import { EmailService } from '../services/emailService';
 import { requireBookingOwnership, BookingAuthorizedRequest } from '../middleware/ownershipMiddleware';
 import { paymentInitiationRateLimiter } from '../middleware/rateLimiter';
 import { botProtectionMiddleware, honeypotMiddleware } from '../middleware/botProtection';
 import { handleServerError } from '../utils/security';
 import { securityLogger, getClientIp } from '../utils/securityLogger';
+import {
+  RazorpayOrderCreateSchema,
+  RazorpayVerifyPaymentSchema,
+  RazorpayPaymentFailedSchema
+} from '@vadapalli/validation';
 
 const router = Router();
 
@@ -478,5 +485,427 @@ router.post(
     }
   }
 );
+
+// ----------------------------------------------------
+// 4. RAZORPAY STANDARD CHECKOUT — CREATE ORDER (TEST MODE GUARDED)
+// ----------------------------------------------------
+router.post(
+  '/razorpay/create-order',
+  paymentInitiationRateLimiter,
+  botProtectionMiddleware,
+  honeypotMiddleware,
+  requireBookingOwnership,
+  async (req: BookingAuthorizedRequest, res: Response) => {
+    try {
+      const parsed = RazorpayOrderCreateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          message: parsed.error.issues[0]?.message || 'Invalid order request payload.'
+        });
+      }
+
+      const booking = req.booking!;
+      const clientIp = getClientIp(req);
+
+      if (
+        booking.bookingStatus === 'CONFIRMED' ||
+        booking.bookingStatus === 'CONFIRMATION_PENDING' ||
+        booking.paymentStatus === 'VERIFIED'
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'Payment has already been received for this reservation.'
+        });
+      }
+
+      if (booking.bookingStatus === 'REJECTED' || booking.bookingStatus === 'RECONCILIATION_REQUIRED') {
+        return res.status(400).json({
+          success: false,
+          message: 'This reservation hold has expired or was cancelled. Please create a fresh reservation.'
+        });
+      }
+
+      // Check active hold expiration
+      const now = new Date();
+      if (booking.holdExpiresAt && booking.holdExpiresAt < now) {
+        booking.bookingStatus = 'REJECTED';
+        booking.paymentStatus = 'REJECTED';
+        booking.adminNotes = 'Hold expired prior to payment order initiation.';
+        await booking.save();
+
+        await PaymentAuditLog.create({
+          eventType: 'PAYMENT_HOLD_EXPIRED',
+          severity: 'INFO',
+          bookingId: booking.bookingId,
+          ip: clientIp,
+          details: { provider: 'RAZORPAY' }
+        });
+
+        return res.status(409).json({
+          success: false,
+          holdExpired: true,
+          message: 'Your 15-minute reservation hold has expired. Please check availability and reserve again.'
+        });
+      }
+
+      // Verify no conflicting active/confirmed reservation exists for the same room or bed
+      const unitFilter: any =
+        booking.accommodationType === 'PRIVATE_ROOM'
+          ? { accommodationId: booking.accommodationId }
+          : { bedIds: { $in: booking.bedIds || [] } };
+
+      const conflict = await Booking.findOne({
+        _id: { $ne: booking._id },
+        checkIn: { $lt: booking.checkOut },
+        checkOut: { $gt: booking.checkIn },
+        bookingStatus: { $in: ['PAYMENT_SUBMITTED', 'CONFIRMATION_PENDING', 'CONFIRMED'] },
+        ...unitFilter
+      });
+
+      if (conflict) {
+        booking.bookingStatus = 'REJECTED';
+        booking.paymentStatus = 'REJECTED';
+        booking.adminNotes = 'Conflict detected prior to checkout initiation; unit was reassigned.';
+        await booking.save();
+
+        return res.status(409).json({
+          success: false,
+          message: 'Sorry, this accommodation was just reserved by another guest. Please select another slot.'
+        });
+      }
+
+      const orderResult = await RazorpayService.createOrder(booking);
+      if (!orderResult.success || !orderResult.orderId) {
+        return res.status(400).json({
+          success: false,
+          message: orderResult.message || 'Failed to create Razorpay payment order.'
+        });
+      }
+
+      booking.paymentProvider = 'RAZORPAY';
+      booking.razorpayOrderId = orderResult.orderId;
+      booking.expectedAmountPaise = orderResult.amountPaise;
+      booking.currency = orderResult.currency;
+      await booking.save();
+
+      await PaymentAuditLog.create({
+        eventType: 'PAYMENT_INITIATED',
+        severity: 'INFO',
+        bookingId: booking.bookingId,
+        merchantTransactionId: orderResult.orderId,
+        amountExpected: orderResult.amountPaise,
+        currency: orderResult.currency,
+        ip: clientIp,
+        userAgent: req.headers['user-agent'],
+        details: { provider: 'RAZORPAY', mode: orderResult.mode }
+      });
+
+      return res.json({
+        success: true,
+        orderId: orderResult.orderId,
+        keyId: orderResult.keyId,
+        amount: orderResult.amountPaise,
+        currency: orderResult.currency,
+        mode: orderResult.mode,
+        bookingId: booking.bookingId,
+        holdExpiresAt: booking.holdExpiresAt?.toISOString()
+      });
+    } catch (error: any) {
+      handleServerError(res, error, 'Unable to initialize Razorpay checkout order.');
+    }
+  }
+);
+
+// ----------------------------------------------------
+// 5. RAZORPAY CHECKOUT SIGNATURE & SERVER VERIFICATION
+// ----------------------------------------------------
+router.post(
+  '/razorpay/verify',
+  paymentInitiationRateLimiter,
+  botProtectionMiddleware,
+  requireBookingOwnership,
+  async (req: BookingAuthorizedRequest, res: Response) => {
+    try {
+      const parsed = RazorpayVerifyPaymentSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          message: parsed.error.issues[0]?.message || 'Invalid Razorpay verification payload.'
+        });
+      }
+
+      const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = parsed.data;
+      const booking = req.booking!;
+      const clientIp = getClientIp(req);
+
+      if (!booking.razorpayOrderId) {
+        return res.status(400).json({
+          success: false,
+          message: 'No active Razorpay order is associated with this reservation.'
+        });
+      }
+
+      // Strictly enforce stored order ID match
+      if (razorpay_order_id !== booking.razorpayOrderId) {
+        securityLogger.securityAlert('PAYMENT_UNEXPECTED_TRANSACTION_ID', {
+          ip: clientIp,
+          bookingId: booking.bookingId,
+          details: { provider: 'RAZORPAY', message: 'Order ID mismatch on checkout verification' }
+        });
+        return res.status(400).json({
+          success: false,
+          message: 'Order ID mismatch detected during verification.'
+        });
+      }
+
+      // Verify cryptographic signature against server-stored order ID
+      const isSigValid = RazorpayService.verifyCheckoutSignature(
+        booking.razorpayOrderId,
+        razorpay_payment_id,
+        razorpay_signature
+      );
+
+      if (!isSigValid) {
+        securityLogger.securityAlert('PAYMENT_WEBHOOK_SIGNATURE_INVALID', {
+          ip: clientIp,
+          bookingId: booking.bookingId,
+          details: { provider: 'RAZORPAY', source: 'CHECKOUT_CALLBACK' }
+        });
+        await PaymentAuditLog.create({
+          eventType: 'PAYMENT_WEBHOOK_SIGNATURE_INVALID',
+          severity: 'CRITICAL',
+          bookingId: booking.bookingId,
+          merchantTransactionId: booking.razorpayOrderId,
+          phonePeTransactionId: razorpay_payment_id,
+          ip: clientIp,
+          userAgent: req.headers['user-agent'],
+          details: { provider: 'RAZORPAY', source: 'CHECKOUT_CALLBACK' }
+        });
+        return res.status(401).json({
+          success: false,
+          message: 'Payment signature verification failed.'
+        });
+      }
+
+      // Verify capture, amount, and currency server-to-server via Razorpay API
+      const paymentRecord = await RazorpayService.fetchPaymentDetails(razorpay_payment_id);
+      if (!paymentRecord) {
+        return res.status(502).json({
+          success: false,
+          message: 'Unable to confirm payment status with Razorpay gateway right now. Please check reservation status shortly.'
+        });
+      }
+
+      const result = await RazorpayService.processCapturedPayment({
+        bookingId: booking.bookingId,
+        orderId: booking.razorpayOrderId,
+        paymentId: razorpay_payment_id,
+        paymentRecord,
+        source: 'CHECKOUT_CALLBACK',
+        clientIp,
+        userAgent: req.headers['user-agent']
+      });
+
+      return res.status(result.success ? 200 : 400).json({
+        ...result,
+        bookingId: booking.bookingId
+      });
+    } catch (error: any) {
+      handleServerError(res, error, 'Error verifying Razorpay payment.');
+    }
+  }
+);
+
+// ----------------------------------------------------
+// 6. RAZORPAY CHECKOUT FAILURE / ABANDONMENT HANDLER
+// ----------------------------------------------------
+router.post(
+  '/razorpay/failed',
+  paymentInitiationRateLimiter,
+  requireBookingOwnership,
+  async (req: BookingAuthorizedRequest, res: Response) => {
+    try {
+      const parsed = RazorpayPaymentFailedSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ success: false, message: 'Invalid failure report payload.' });
+      }
+
+      const booking = req.booking!;
+      const clientIp = getClientIp(req);
+      const { reason, code, releaseHold } = parsed.data;
+
+      if (booking.paymentStatus === 'VERIFIED') {
+        return res.json({
+          success: true,
+          bookingStatus: booking.bookingStatus,
+          paymentStatus: booking.paymentStatus,
+          message: 'Payment is already verified for this reservation.'
+        });
+      }
+
+      await PaymentAuditLog.create({
+        eventType: 'PAYMENT_FAILED',
+        severity: 'WARN',
+        bookingId: booking.bookingId,
+        merchantTransactionId: booking.razorpayOrderId,
+        ip: clientIp,
+        userAgent: req.headers['user-agent'],
+        details: { provider: 'RAZORPAY', code, reason, releaseHold: !!releaseHold }
+      });
+
+      if (releaseHold && booking.bookingStatus === 'PENDING_PAYMENT') {
+        booking.paymentStatus = 'FAILED';
+        booking.bookingStatus = 'REJECTED';
+        booking.adminNotes = `Checkout cancelled or failed by user${reason ? `: ${reason}` : '.'}`;
+        await booking.save();
+      } else if (booking.bookingStatus === 'PENDING_PAYMENT') {
+        booking.paymentStatus = 'FAILED';
+        await booking.save();
+      }
+
+      return res.json({
+        success: true,
+        bookingStatus: booking.bookingStatus,
+        paymentStatus: booking.paymentStatus,
+        holdExpiresAt: booking.holdExpiresAt?.toISOString()
+      });
+    } catch (error: any) {
+      handleServerError(res, error, 'Error recording payment status.');
+    }
+  }
+);
+
+// ----------------------------------------------------
+// 7. RAZORPAY WEBHOOK HANDLER (RAW BODY SIGNATURE + IDEMPOTENT)
+// ----------------------------------------------------
+router.post('/razorpay/webhook', async (req: Request, res: Response) => {
+  const clientIp = getClientIp(req);
+  try {
+    const signature = req.headers['x-razorpay-signature'] as string | undefined;
+    const eventId = req.headers['x-razorpay-event-id'] as string | undefined;
+    const rawBody: Buffer | string | undefined =
+      (req as any).rawBody || (Buffer.isBuffer(req.body) ? req.body : JSON.stringify(req.body || {}));
+
+    if (!signature || !rawBody) {
+      await PaymentAuditLog.create({
+        eventType: 'PAYMENT_WEBHOOK_SIGNATURE_INVALID',
+        severity: 'CRITICAL',
+        ip: clientIp,
+        userAgent: req.headers['user-agent'],
+        details: { provider: 'RAZORPAY', message: 'Missing x-razorpay-signature or raw body' }
+      });
+      return res.status(401).json({ success: false, message: 'Invalid webhook authentication.' });
+    }
+
+    const isSigValid = RazorpayService.verifyWebhookSignature(rawBody, signature);
+    if (!isSigValid) {
+      securityLogger.securityAlert('PAYMENT_WEBHOOK_SIGNATURE_INVALID', {
+        ip: clientIp,
+        details: { provider: 'RAZORPAY', message: 'Invalid x-razorpay-signature on raw body' }
+      });
+      await PaymentAuditLog.create({
+        eventType: 'PAYMENT_WEBHOOK_SIGNATURE_INVALID',
+        severity: 'CRITICAL',
+        ip: clientIp,
+        userAgent: req.headers['user-agent'],
+        details: { provider: 'RAZORPAY', message: 'Forged Razorpay webhook signature rejected' }
+      });
+      await EmailService.sendSecurityAlert(
+        process.env.ADMIN_EMAIL || 'owner@vadapallitemple.com',
+        'CRITICAL: Forged Razorpay Webhook Blocked',
+        `Invalid Razorpay webhook signature detected from IP ${clientIp}.`
+      );
+      return res.status(401).json({ success: false, message: 'Invalid webhook signature.' });
+    }
+
+    const parsedBody =
+      typeof rawBody === 'string'
+        ? JSON.parse(rawBody)
+        : Buffer.isBuffer(rawBody)
+        ? JSON.parse(rawBody.toString('utf-8'))
+        : req.body;
+
+    const eventType: string = parsedBody?.event || '';
+    const paymentEntity = parsedBody?.payload?.payment?.entity;
+    const orderEntity = parsedBody?.payload?.order?.entity;
+    const orderId = paymentEntity?.order_id || orderEntity?.id;
+    const paymentId = paymentEntity?.id;
+
+    // Deduplicate identical webhook event IDs before doing heavy work
+    if (eventId) {
+      const existingEvent = await WebhookEvent.findOne({ eventId });
+      if (existingEvent) {
+        return res.status(200).json({ success: true, duplicate: true });
+      }
+    }
+
+    if (eventType === 'payment.captured' || eventType === 'order.paid') {
+      if (!orderId || !paymentId) {
+        return res.status(200).json({ success: true, ignored: true });
+      }
+
+      // Server-to-server payment fetch (or fallback to verified webhook entity if mock unavailable in unit test)
+      const fetchedPayment = await RazorpayService.fetchPaymentDetails(paymentId);
+      const verifiedRecord = fetchedPayment || {
+        id: paymentId,
+        order_id: orderId,
+        amount: Number(paymentEntity.amount),
+        currency: String(paymentEntity.currency || 'INR').toUpperCase(),
+        status: paymentEntity.status || 'captured'
+      };
+
+      const result = await RazorpayService.processCapturedPayment({
+        orderId,
+        paymentId,
+        paymentRecord: verifiedRecord,
+        source: 'WEBHOOK',
+        eventId,
+        clientIp,
+        userAgent: req.headers['user-agent']
+      });
+
+      return res.status(200).json(result);
+    }
+
+    if (eventType === 'payment.failed') {
+      if (eventId) {
+        await WebhookEvent.create({
+          eventId,
+          provider: 'RAZORPAY',
+          eventType,
+          orderId,
+          paymentId
+        }).catch(() => {});
+      }
+
+      if (orderId) {
+        const booking = await Booking.findOne({ razorpayOrderId: orderId });
+        if (booking && booking.paymentStatus !== 'VERIFIED') {
+          booking.paymentStatus = 'FAILED';
+          booking.adminNotes = `Razorpay payment failed: ${paymentEntity?.error_description || 'declined'}`;
+          await booking.save();
+
+          await PaymentAuditLog.create({
+            eventType: 'PAYMENT_FAILED',
+            severity: 'WARN',
+            bookingId: booking.bookingId,
+            merchantTransactionId: orderId,
+            phonePeTransactionId: paymentId,
+            ip: clientIp,
+            details: { provider: 'RAZORPAY', reason: paymentEntity?.error_description }
+          });
+        }
+      }
+
+      return res.status(200).json({ success: true, recordedFailure: true });
+    }
+
+    return res.status(200).json({ success: true, ignoredEvent: eventType });
+  } catch (error: any) {
+    securityLogger.error('API_SERVER_ERROR', { error: error?.message || 'Razorpay webhook error' });
+    return res.status(500).json({ success: false, message: 'Webhook processing error.' });
+  }
+});
 
 export default router;

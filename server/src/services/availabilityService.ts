@@ -54,12 +54,16 @@ export class AvailabilityService {
       throw new Error('Checkout date and time must be after check-in date and time.');
     }
 
-    // Auto-clean expired pending bookings older than 15 minutes so they don't linger
-    const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
+    // Auto-clean expired pending bookings older than 15 minutes or past holdExpiresAt
+    const now = new Date();
+    const fifteenMinutesAgo = new Date(now.getTime() - 15 * 60 * 1000);
     await Booking.updateMany(
       {
         bookingStatus: 'PENDING_PAYMENT',
-        createdAt: { $lt: fifteenMinutesAgo }
+        $or: [
+          { holdExpiresAt: { $lt: now } },
+          { holdExpiresAt: { $exists: false }, createdAt: { $lt: fifteenMinutesAgo } }
+        ]
       },
       {
         $set: {
@@ -72,19 +76,25 @@ export class AvailabilityService {
 
     // Get all active accommodations and beds
     const accommodations = await Accommodation.find({ active: true });
-    const beds = await Bed.find({ active: true });
+    const beds = await Bed.find({ active: true }).sort({ bedNumber: 1 });
 
     // Find all bookings that overlap with requested duration [checkIn, checkOut]
     // Overlap formula: booking.checkIn < checkOut && booking.checkOut > checkIn
     // Inventory blocking statuses:
     // 1. PAYMENT_SUBMITTED, CONFIRMATION_PENDING, CONFIRMED
-    // 2. PENDING_PAYMENT created within the last 15 minutes
+    // 2. PENDING_PAYMENT with active unexpired hold
     const overlappingBookings = await Booking.find({
       checkIn: { $lt: checkOut },
       checkOut: { $gt: checkIn },
       $or: [
         { bookingStatus: { $in: ['PAYMENT_SUBMITTED', 'CONFIRMATION_PENDING', 'CONFIRMED'] } },
-        { bookingStatus: 'PENDING_PAYMENT', createdAt: { $gte: fifteenMinutesAgo } }
+        {
+          bookingStatus: 'PENDING_PAYMENT',
+          $or: [
+            { holdExpiresAt: { $gte: now } },
+            { holdExpiresAt: { $exists: false }, createdAt: { $gte: fifteenMinutesAgo } }
+          ]
+        }
       ]
     });
 

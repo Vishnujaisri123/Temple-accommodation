@@ -219,3 +219,55 @@ export const AiGuidanceSchema = z.object({
     .refine((val) => !/[<>]/.test(val), { message: "Question cannot contain HTML tags or script markup" }),
   website_hp: z.string().max(100).optional()
 }).strict();
+
+/**
+ * Strict Razorpay Order Creation Schema
+ */
+export const RazorpayOrderCreateSchema = z.object({
+  bookingId: z.string().regex(/^VAD-\d{4}-\d{5}$/i, "Invalid Booking identifier format"),
+  token: z.string().max(512).optional(),
+  phone: z.string().regex(/^[0-9]{10}$/, "Phone number must be exactly 10 digits").optional(),
+  website_hp: z.string().max(100).optional()
+}).strict();
+
+/**
+ * Strict Razorpay Checkout Signature Verification Schema
+ */
+export const RazorpayVerifyPaymentSchema = z.object({
+  bookingId: z.string().regex(/^VAD-\d{4}-\d{5}$/i, "Invalid Booking identifier format"),
+  razorpay_order_id: z.string().min(6).max(100).regex(/^[a-zA-Z0-9_-]+$/, "Invalid Razorpay Order ID"),
+  razorpay_payment_id: z.string().min(6).max(100).regex(/^[a-zA-Z0-9_-]+$/, "Invalid Razorpay Payment ID"),
+  razorpay_signature: z.string().min(16).max(256).regex(/^[a-fA-F0-9]+$/, "Invalid Razorpay signature format"),
+  token: z.string().max(512).optional(),
+  phone: z.string().regex(/^[0-9]{10}$/, "Phone number must be exactly 10 digits").optional(),
+  website_hp: z.string().max(100).optional()
+}).strict();
+
+/**
+ * Strict Razorpay Payment Failure / Abandonment Logging Schema
+ */
+export const RazorpayPaymentFailedSchema = z.object({
+  bookingId: z.string().regex(/^VAD-\d{4}-\d{5}$/i, "Invalid Booking identifier format"),
+  reason: z.string().max(300).regex(/^[^<>]*$/).optional(),
+  code: z.string().max(100).regex(/^[a-zA-Z0-9_.-]*$/).optional(),
+  token: z.string().max(512).optional(),
+  phone: z.string().regex(/^[0-9]{10}$/, "Phone number must be exactly 10 digits").optional(),
+  releaseHold: z.boolean().optional()
+}).strict();
+
+/**
+ * Strict Owner MFA Verification Schemas
+ */
+export const AdminMfaVerifySchema = z.object({
+  totpCode: z.string().min(6).max(16).regex(/^[a-zA-Z0-9-]+$/, "Invalid verification code format")
+}).strict();
+
+export const AdminMfaLoginChallengeSchema = z.object({
+  mfaChallengeToken: z.string().min(20).max(1024),
+  totpCode: z.string().min(6).max(16).regex(/^[a-zA-Z0-9-]+$/, "Invalid verification code format")
+}).strict();
+
+export const AdminMfaDisableSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  totpCode: z.string().min(6).max(16).regex(/^[a-zA-Z0-9-]+$/, "Invalid verification code format")
+}).strict();

@@ -90,6 +90,27 @@ export const validateEnvironment = (): EnvValidationResult => {
     }
   }
 
+  // 6. Razorpay Gateway Mode, Test-Only Lock & Preview/Production Separation
+  const appEnv = (process.env.APP_ENV || process.env.VERCEL_ENV || process.env.NODE_ENV || 'development').toLowerCase();
+  const razorpayMode = (process.env.RAZORPAY_MODE || 'TEST').toUpperCase();
+  const razorpayLiveEnabled = process.env.RAZORPAY_LIVE_ENABLED === 'true';
+  const rzpKeyId = process.env.RAZORPAY_KEY_ID || '';
+
+  if (razorpayMode === 'LIVE' && !razorpayLiveEnabled) {
+    errors.push('CRITICAL: RAZORPAY_MODE=LIVE is disallowed while RAZORPAY_LIVE_ENABLED is not explicitly set to true.');
+  }
+  if (appEnv === 'preview') {
+    if (razorpayLiveEnabled || razorpayMode === 'LIVE' || rzpKeyId.startsWith('rzp_live_')) {
+      errors.push('CRITICAL: Preview deployments must never use live Razorpay keys or enable live charges.');
+    }
+    if (mongoUri && mongoUri.includes('vadapalli_prod')) {
+      errors.push('CRITICAL: Preview environment must use a separate preview database, never the production database (vadapalli_prod).');
+    }
+  }
+  if (razorpayMode === 'TEST' && rzpKeyId.startsWith('rzp_live_')) {
+    errors.push('CRITICAL: Live Razorpay key ID (rzp_live_*) cannot be configured when RAZORPAY_MODE=TEST.');
+  }
+
   const isValid = errors.length === 0;
 
   return { isValid, errors, warnings };
