@@ -55,37 +55,18 @@ const Navbar: React.FC<NavbarProps> = () => {
               textDecoration: 'none'
             }}
           >
-            <div
+            <img
+              src="/favicon-192x192.png"
+              alt="Venkata Durga Rooms VDR logo"
               style={{
-                width: '40px',
-                height: '40px',
-                border: '1px solid var(--border-gold)',
-                borderRadius: '6px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: '#49382B',
-                flexShrink: 0
+                width: '42px',
+                height: '42px',
+                objectFit: 'cover',
+                borderRadius: '8px',
+                flexShrink: 0,
+                border: '1px solid var(--border-gold)'
               }}
-            >
-              {/* Custom VDR Temple Crest Monogram */}
-              <svg width="32" height="32" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-                <path d="M32 9L45 19H19L32 9Z" fill="#A58A5C" />
-                <text
-                  x="32"
-                  y="41"
-                  textAnchor="middle"
-                  fontFamily="Georgia, serif"
-                  fontSize="17"
-                  fontWeight="700"
-                  letterSpacing="1"
-                  fill="#F7F4ED"
-                >
-                  VDR
-                </text>
-                <path d="M16 49H48" stroke="#A58A5C" strokeWidth="1.5" strokeLinecap="round" />
-              </svg>
-            </div>
+            />
             <div>
               <div
                 style={{

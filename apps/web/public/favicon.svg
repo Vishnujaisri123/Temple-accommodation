@@ -1,31 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
-  <rect width="192" height="192" rx="34" fill="#49382B" />
-  <rect x="12" y="12" width="168" height="168" rx="24" stroke="#A58A5C" stroke-width="4" />
-  <path d="M96 30L128 54H64L96 30Z" fill="#A58A5C" />
-  <path d="M58 60H134" stroke="#A58A5C" stroke-width="3" stroke-linecap="round" />
-  <text
-    x="96"
-    y="119"
-    text-anchor="middle"
-    font-family="Georgia, 'Times New Roman', serif"
-    font-size="48"
-    font-weight="700"
-    letter-spacing="3"
-    fill="#F7F4ED"
-  >
-    VDR
-  </text>
-  <path d="M52 138H140" stroke="#A58A5C" stroke-width="2.5" stroke-linecap="round" opacity="0.85" />
-  <text
-    x="96"
-    y="158"
-    text-anchor="middle"
-    font-family="Arial, Helvetica, sans-serif"
-    font-size="13"
-    font-weight="600"
-    letter-spacing="3"
-    fill="#E8DFD0"
-  >
-    VADAPALLI
-  </text>
+  <rect width="192" height="192" rx="36" fill="#460425" />
+  <!-- Temple Gopuram Kalasam & 3 Tiers -->
+  <path d="M96 20C93 27 86 30 86 35C86 40 90 42 96 42C102 42 106 40 106 35C106 30 99 27 96 20Z" fill="#FFC000" />
+  <path d="M74 42H118C122 42 122 50 129 53C133 55 133 60 127 60H102V49H90V60H65C59 60 59 55 63 53C70 50 70 42 74 42Z" fill="#FFC000" />
+  <path d="M58 66H134C139 66 140 74 147 77C151 79 151 84 145 84H105V73H87V84H47C41 84 41 79 45 77C52 74 53 66 58 66Z" fill="#FFC000" />
+  <path d="M40 90H152C158 90 159 99 166 102C171 104 171 110 164 110H108V96H84V110H28C21 110 21 104 26 102C33 99 34 90 40 90Z" fill="#FFC000" />
+  <!-- Left & Right Temple Pillars -->
+  <rect x="33" y="114" width="18" height="8" rx="4" fill="#FFC000" />
+  <rect x="37" y="121" width="10" height="44" fill="#FFC000" />
+  <rect x="31" y="164" width="22" height="9" rx="4.5" fill="#FFC000" />
+  <rect x="141" y="114" width="18" height="8" rx="4" fill="#FFC000" />
+  <rect x="145" y="121" width="10" height="44" fill="#FFC000" />
+  <rect x="139" y="164" width="22" height="9" rx="4.5" fill="#FFC000" />
+  <!-- Pilgrim Bed Silhouette -->
+  <rect x="68" y="131" width="26" height="11" rx="5.5" fill="#FAF4E6" />
+  <path d="M55 127C55 123.5 57.5 121 61 121C64.5 121 67 123.5 67 127V145C68 144 71 143 74 143H127C133 143 137 147 137 153V156H55V127Z" fill="#FAF4E6" />
+  <rect x="55" y="159" width="82" height="7" rx="2" fill="#FAF4E6" />
+  <rect x="61" y="165" width="9" height="9" rx="3" fill="#FAF4E6" />
+  <rect x="122" y="165" width="9" height="9" rx="3" fill="#FAF4E6" />
 </svg>
