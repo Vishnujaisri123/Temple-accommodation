@@ -34,8 +34,8 @@ export const buildLodgingStructuredData = (origin: string): Record<string, unkno
       description:
         'Venkata Durga Rooms (VDR) offers peaceful Vadapalli temple accommodation 200 meters from Sri Venkateswara Swamy Temple, Andhra Pradesh. Includes 2 private AC suites (Room 1 and Room 2 at ₹1,000 per 12-hour slot) and a 5-bed Devotee Community Hall (₹300 per bed per 12-hour slot).',
       url: `${origin}/`,
-      logo: `${origin}/favicon.svg`,
-      image: [`${origin}/hero-bg.jpg`, `${origin}/venkateshwara_bg.png`],
+      logo: `${origin}/favicon-512x512.png`,
+      image: [`${origin}/hero-bg.jpg`, `${origin}/venkateshwara_bg.png`, `${origin}/favicon-512x512.png`],
       telephone: PROPERTY_PHONE_E164,
       priceRange: '₹300 - ₹1,000',
       currenciesAccepted: 'INR',
