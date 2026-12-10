@@ -271,3 +271,77 @@ export const AdminMfaDisableSchema = z.object({
   currentPassword: z.string().min(1).max(128),
   totpCode: z.string().min(6).max(16).regex(/^[a-zA-Z0-9-]+$/, "Invalid verification code format")
 }).strict();
+
+/**
+ * Strict Owner Accommodation Details & Photo Gallery Update Schema
+ */
+const SAFE_IMAGE_REF_REGEX = /^(\/(?:images|api\/accommodations\/media)\/[a-zA-Z0-9._/-]+|https:\/\/[^\s<>'"]+)$/;
+
+export const AccommodationUpdateSchema = z.object({
+  description: z
+    .string()
+    .trim()
+    .min(5, "Description must be at least 5 characters")
+    .max(1500, "Description cannot exceed 1500 characters")
+    .refine((val) => !/[<>]/.test(val), { message: "Description cannot contain HTML tags" })
+    .optional(),
+  amenities: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(80)
+        .refine((val) => !/[<>]/.test(val), { message: "Amenities cannot contain HTML tags" })
+    )
+    .max(25, "Maximum 25 amenities supported")
+    .optional(),
+  coverImage: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((val) => val === '' || SAFE_IMAGE_REF_REGEX.test(val), {
+      message: "Cover image must be a verified uploaded media path or HTTPS URL"
+    })
+    .optional(),
+  images: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(500)
+        .refine((val) => SAFE_IMAGE_REF_REGEX.test(val), {
+          message: "Gallery image must be a verified uploaded media path or HTTPS URL"
+        })
+    )
+    .max(15, "Maximum 15 gallery images supported per unit")
+    .optional(),
+  bathroomType: z
+    .string()
+    .trim()
+    .min(2)
+    .max(80)
+    .refine((val) => !/[<>]/.test(val), { message: "Bathroom type cannot contain HTML tags" })
+    .optional(),
+  pricePerDay: z.number().int().min(100).max(100000).optional(),
+  active: z.boolean().optional()
+}).strict();
+
+/**
+ * Strict Owner Persistent Room Photo Upload Schema (validated base64 image payload)
+ */
+export const RoomImageUploadSchema = z.object({
+  filename: z
+    .string()
+    .trim()
+    .min(1)
+    .max(140)
+    .regex(/^[a-zA-Z0-9._\-\s]+$/, "Filename contains unsupported characters"),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  dataBase64: z
+    .string()
+    .min(32, "Image payload is empty")
+    .max(6_500_000, "Image exceeds 4.5MB limit")
+    .regex(/^[A-Za-z0-9+/=]+$/, "Invalid base64 image encoding")
+}).strict();

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   DEFAULT_ACCOMMODATIONS,
   getUnitPhotoSet,
+  mergeLiveAccommodations,
   resolveUnitSlug,
   sortAccommodationsCanonical,
   type AccommodationItem
@@ -70,7 +71,7 @@ const Rooms: React.FC = () => {
       .then((res) => res.json())
       .then((data) => {
         if (data.success && Array.isArray(data.data) && data.data.length > 0) {
-          setAccommodations(sortAccommodationsCanonical(data.data as AccommodationItem[]));
+          setAccommodations(mergeLiveAccommodations(data.data as AccommodationItem[]));
         }
       })
       .catch(() => {
@@ -141,7 +142,9 @@ const Rooms: React.FC = () => {
       if (acc.type === 'PRIVATE_ROOM') {
         const isAvailable = matchedUnit
           ? matchedUnit.available !== false
-          : liveAvailability.privateRooms.availableIds.includes(acc._id);
+          : Array.isArray(liveAvailability.privateRooms?.availableIds)
+            ? liveAvailability.privateRooms.availableIds.includes(acc._id)
+            : true;
         return isAvailable
           ? {
               state: 'AVAILABLE',
@@ -463,6 +466,22 @@ const Rooms: React.FC = () => {
                     >
                       {acc.bathroomType}
                     </span>
+                    {Array.isArray(acc.amenities) &&
+                      acc.amenities.slice(0, 6).map((amenity, idx) => (
+                        <span
+                          key={`${amenity}-${idx}`}
+                          style={{
+                            fontSize: '0.72rem',
+                            padding: '0.22rem 0.55rem',
+                            backgroundColor: '#FAF6EE',
+                            border: '1px solid rgba(165, 138, 92, 0.35)',
+                            borderRadius: 'var(--radius-sm)',
+                            color: 'var(--color-primary)'
+                          }}
+                        >
+                          {amenity}
+                        </span>
+                      ))}
                   </div>
 
                   <div

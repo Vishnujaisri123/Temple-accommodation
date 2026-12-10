@@ -280,12 +280,13 @@ const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({ isOpen, onClose }) =>
           <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div>
               <label htmlFor="owner-username" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                Username
+                Username or Owner Email
               </label>
               <input
                 id="owner-username"
                 type="text"
                 className="input-field"
+                placeholder="vishnuketa999@gmail.com"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
@@ -386,6 +387,7 @@ const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({ isOpen, onClose }) =>
                 id="owner-recovery-email"
                 type="email"
                 className="input-field"
+                placeholder="vishnuketa999@gmail.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required

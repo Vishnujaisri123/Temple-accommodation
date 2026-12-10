@@ -89,6 +89,10 @@ const runPrerender = async () => {
   const routesToPrerender = [
     { url: '/', outputFile: 'index.html' },
     { url: '/rooms', outputFile: 'rooms.html' },
+    { url: '/rooms/room-1', outputFile: 'rooms/room-1.html' },
+    { url: '/rooms/room-2', outputFile: 'rooms/room-2.html' },
+    { url: '/rooms/room-3', outputFile: 'rooms/room-3.html' },
+    { url: '/rooms/hall', outputFile: 'rooms/hall.html' },
     { url: '/contact', outputFile: 'contact.html' }
   ];
 
@@ -96,6 +100,7 @@ const runPrerender = async () => {
     const { html, seo } = render(route.url, origin, forceNoindex);
     const renderedDocument = injectSeoIntoHtml(template, html, seo, origin);
     const outPath = path.join(distDir, route.outputFile);
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
     fs.writeFileSync(outPath, renderedDocument, 'utf-8');
     console.log(`[SSR Prerender] Wrote ${route.outputFile} (${seo.title})`);
   }

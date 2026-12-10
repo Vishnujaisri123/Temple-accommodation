@@ -1,6 +1,12 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
-import { DEFAULT_ACCOMMODATIONS, getUnitPhotoSet } from '../data/accommodations';
+import {
+  DEFAULT_ACCOMMODATIONS,
+  getUnitPhotoSet,
+  mergeLiveAccommodations,
+  type AccommodationItem
+} from '../data/accommodations';
+import { API_BASE } from '../utils/api';
 import { PrasadamHighlight } from '../components/common/PrasadamHighlight';
 import {
   resolveAccommodationByParam,
@@ -12,8 +18,24 @@ const RoomDetails: React.FC = () => {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const filters = parseFiltersFromSearchParams(searchParams);
+  const [accommodations, setAccommodations] = useState<AccommodationItem[]>(DEFAULT_ACCOMMODATIONS);
 
-  const unit = resolveAccommodationByParam(DEFAULT_ACCOMMODATIONS, id) || DEFAULT_ACCOMMODATIONS[0];
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${API_BASE}/accommodations`, { signal: controller.signal })
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+          setAccommodations(mergeLiveAccommodations(json.data as AccommodationItem[]));
+        }
+      })
+      .catch(() => {
+        // Preserve static defaults gracefully during offline/SSR fallback
+      });
+    return () => controller.abort();
+  }, []);
+
+  const unit = resolveAccommodationByParam(accommodations, id) || accommodations[0];
   const isHall = unit.type === 'HALL';
   const isMini = /room\s*3|mini/i.test(unit.name);
   const bookingUrl = getCanonicalBookingPath(unit, filters);

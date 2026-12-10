@@ -5,6 +5,7 @@
   "main": "dist/app.js",
   "scripts": {
     "dev": "nodemon --exec ts-node src/app.ts",
+    "prebuild": "tsc -p ../packages/types/tsconfig.json && tsc -p ../packages/validation/tsconfig.json",
     "build": "tsc",
     "start": "node dist/app.js",
     "reset:owner": "ts-node src/scripts/resetOwner.ts",

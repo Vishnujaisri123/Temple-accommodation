@@ -1,3 +1,5 @@
+import { resolveMediaUrl } from '../utils/api';
+
 export type CanonicalUnitSlug = 'room-1' | 'room-2' | 'room-3' | 'hall';
 
 export interface ResponsivePhotoEntry {
@@ -19,6 +21,7 @@ export interface AccommodationItem {
   pricePerDay: number;
   bathroomType: string;
   amenities?: string[];
+  coverImage?: string;
   images?: string[];
   active: boolean;
   available?: boolean;
@@ -121,8 +124,60 @@ export const resolveUnitSlug = (
 };
 
 export const getUnitPhotoSet = (
-  accOrSlug: Pick<AccommodationItem, '_id' | 'name' | 'type' | 'slug'> | string
-) => ROOM_PHOTO_SETS[resolveUnitSlug(accOrSlug)];
+  accOrSlug: Pick<AccommodationItem, '_id' | 'name' | 'type' | 'slug' | 'coverImage' | 'images'> | string
+): { primary: ResponsivePhotoEntry; gallery: ResponsivePhotoEntry[] } => {
+  const slug = resolveUnitSlug(accOrSlug);
+  const baseSet = ROOM_PHOTO_SETS[slug];
+
+  if (typeof accOrSlug === 'string') {
+    return baseSet;
+  }
+
+  const rawImages = Array.isArray(accOrSlug.images) ? accOrSlug.images.filter(Boolean) : [];
+  const rawCover = (accOrSlug.coverImage || rawImages[0] || '').trim();
+
+  if (!rawCover && rawImages.length === 0) {
+    return baseSet;
+  }
+
+  const resolvedCover = resolveMediaUrl(rawCover);
+  const isDefaultPrimary =
+    !rawCover ||
+    rawCover === baseSet.primary.src1200 ||
+    rawCover === baseSet.primary.src640;
+
+  const primary: ResponsivePhotoEntry = isDefaultPrimary
+    ? baseSet.primary
+    : {
+        src640: resolvedCover,
+        src1200: resolvedCover,
+        width: 1200,
+        height: 675,
+        alt: `${accOrSlug.name} photo at Venkata Durga Rooms (VDR)`
+      };
+
+  const galleryUrls = rawImages.filter((u) => u && u !== rawCover);
+  const gallery: ResponsivePhotoEntry[] =
+    galleryUrls.length > 0
+      ? galleryUrls.map((u, idx) => {
+          const matchingBuiltIn = baseSet.gallery.find((g) => g.src1200 === u || g.src640 === u);
+          if (matchingBuiltIn) return matchingBuiltIn;
+          const resolved = resolveMediaUrl(u);
+          return {
+            src640: resolved,
+            src1200: resolved,
+            width: 1200,
+            height: 675,
+            alt: `${accOrSlug.name} gallery photo ${idx + 1}`,
+            caption: `${accOrSlug.name} — Gallery ${idx + 1}`
+          };
+        })
+      : rawImages.length === 0 && isDefaultPrimary
+        ? baseSet.gallery
+        : [];
+
+  return { primary, gallery };
+};
 
 export const PRASADAM_HEADING = 'Free prasadam with your stay';
 
@@ -234,6 +289,38 @@ export const sortAccommodationsCanonical = <
   list: T[]
 ): T[] => [...list].sort((a, b) => SLUG_ORDER[resolveUnitSlug(a)] - SLUG_ORDER[resolveUnitSlug(b)]);
 
+const LEGACY_PLACEHOLDER_DESC = new Set(['large private room', 'shared hall', '']);
+
+/**
+ * Merges live MongoDB accommodation documents with curated fallback defaults ONLY
+ * when legacy empty placeholders are present, so owner-edited descriptions,
+ * amenities, cover photos, and galleries always take immediate precedence.
+ */
+export const mergeLiveAccommodations = (liveList: AccommodationItem[]): AccommodationItem[] => {
+  const merged = liveList.map((live) => {
+    const slug = resolveUnitSlug(live);
+    const fallback = DEFAULT_ACCOMMODATIONS.find((d) => d.slug === slug);
+    const liveDesc = (live.description || '').trim();
+    const useLiveDesc = Boolean(liveDesc) && !LEGACY_PLACEHOLDER_DESC.has(liveDesc.toLowerCase());
+    const liveAmenities = Array.isArray(live.amenities) ? live.amenities.filter(Boolean) : [];
+    const liveImages = Array.isArray(live.images) ? live.images.filter(Boolean) : [];
+    const liveCover = (live.coverImage || '').trim();
+
+    return {
+      ...live,
+      slug,
+      name: live.name || fallback?.name || 'Accommodation',
+      description: useLiveDesc ? liveDesc : fallback?.description || liveDesc,
+      amenities: liveAmenities.length > 0 ? liveAmenities : fallback?.amenities || [],
+      coverImage: liveCover || (liveImages[0] || fallback?.coverImage),
+      images: liveImages.length > 0 ? liveImages : fallback?.images || [],
+      bathroomType: live.bathroomType || fallback?.bathroomType || 'Attached'
+    };
+  });
+
+  return sortAccommodationsCanonical(merged);
+};
+
 /**
  * Verified property inventory for Venkata Durga Rooms (VDR), Vadapalli.
  * Order: Room 1, Room 2, Room 3 (Mini), Devotee Hall.
@@ -250,6 +337,7 @@ export const DEFAULT_ACCOMMODATIONS: AccommodationItem[] = [
     pricePerDay: 1000,
     bathroomType: 'Attached Western',
     amenities: ['Attached Western Bath', 'Ceiling Fan', 'Built-in Storage', 'Purified RO Water', '200m to Temple'],
+    coverImage: '/images/rooms/room-1-1200.webp',
     images: ['/images/rooms/room-1-1200.webp'],
     active: true
   },
@@ -264,6 +352,7 @@ export const DEFAULT_ACCOMMODATIONS: AccommodationItem[] = [
     pricePerDay: 1000,
     bathroomType: 'Attached Western',
     amenities: ['Attached Western Bath', 'Ceiling Fan', 'Built-in Storage', 'Purified RO Water', '200m to Temple'],
+    coverImage: '/images/rooms/room-2-1200.webp',
     images: ['/images/rooms/room-2-1200.webp'],
     active: true
   },
@@ -278,6 +367,7 @@ export const DEFAULT_ACCOMMODATIONS: AccommodationItem[] = [
     pricePerDay: 700,
     bathroomType: 'Shared (Common Bath)',
     amenities: ['Double Bed', 'Ceiling Fan', 'Wall Charging Socket', 'Shared Bathroom with Geyser', 'Purified RO Water'],
+    coverImage: '/images/rooms/room-3-1200.webp',
     images: ['/images/rooms/room-3-1200.webp', '/images/rooms/shared-bath-1200.webp'],
     active: true
   },
@@ -292,6 +382,7 @@ export const DEFAULT_ACCOMMODATIONS: AccommodationItem[] = [
     pricePerDay: 300,
     bathroomType: 'Shared',
     amenities: ['5 Individual Beds', 'Wall Charging Points', 'Ceiling Fan', 'Shared Bathroom with Geyser', 'Purified RO Water'],
+    coverImage: '/images/rooms/hall-1200.webp',
     images: ['/images/rooms/hall-1200.webp', '/images/rooms/shared-bath-1200.webp'],
     active: true,
     totalBeds: 5,

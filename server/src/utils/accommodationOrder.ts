@@ -84,71 +84,179 @@ export const getPrasadamInclusionText = (
   };
 };
 
-export const getAccommodationSortOrder = (acc: { name?: string; type?: string }): number => {
+export type CanonicalUnitSlug = 'room-1' | 'room-2' | 'room-3' | 'hall';
+
+export const getCanonicalUnitSlug = (acc: { slug?: string; name?: string; type?: string }): CanonicalUnitSlug => {
+  if (acc.slug === 'room-1' || acc.slug === 'room-2' || acc.slug === 'room-3' || acc.slug === 'hall') {
+    return acc.slug;
+  }
   const name = (acc.name || '').toLowerCase();
-  if (acc.type === 'HALL' || name.includes('hall')) return 3;
-  if (name.includes('room 3') || name.includes('room3') || name.includes('mini')) return 2;
-  if (name.includes('room 2') || name.includes('room2')) return 1;
-  if (name.includes('room 1') || name.includes('room1')) return 0;
+  if (acc.type === 'HALL' || name.includes('hall')) return 'hall';
+  if (name.includes('room 3') || name.includes('room3') || name.includes('mini')) return 'room-3';
+  if (name.includes('room 2') || name.includes('room2')) return 'room-2';
+  return 'room-1';
+};
+
+export const getAccommodationSortOrder = (acc: { slug?: string; name?: string; type?: string }): number => {
+  const slug = getCanonicalUnitSlug(acc);
+  if (slug === 'room-1') return 0;
+  if (slug === 'room-2') return 1;
+  if (slug === 'room-3') return 2;
+  if (slug === 'hall') return 3;
   return 4;
 };
 
-export const sortAccommodationsCanonical = <T extends { name?: string; type?: string }>(list: T[]): T[] =>
+export const sortAccommodationsCanonical = <T extends { slug?: string; name?: string; type?: string }>(list: T[]): T[] =>
   [...list].sort((a, b) => getAccommodationSortOrder(a) - getAccommodationSortOrder(b));
 
 /**
- * Idempotently ensures "Room 3 (Mini)" exists in the database without resetting
- * or modifying existing Room 1, Room 2, Hall, Bed, or Booking records.
+ * Idempotently ensures "Room 3 (Mini)" exists in the database and backfills
+ * canonical slugs without resetting or modifying existing Room 1, Room 2,
+ * Hall, Bed, photo, pricing, or Booking records.
  */
-export const ensureRoom3MiniSeeded = async (): Promise<{ created: boolean; accommodationId: string }> => {
-  const existingRoom3 = await Accommodation.findOne({ name: /room\s*3|mini/i });
-  if (existingRoom3) {
-    return { created: false, accommodationId: existingRoom3._id.toString() };
+export const ensureRoom3MiniSeeded = async (): Promise<{
+  created: boolean;
+  accommodationId: string;
+  slugsUpdated: number;
+}> => {
+  let existingRoom3 = await Accommodation.findOne({
+    $or: [{ slug: 'room-3' }, { name: /room\s*3|mini/i }]
+  });
+  let created = false;
+
+  if (!existingRoom3) {
+    existingRoom3 = await Accommodation.create({
+      slug: 'room-3',
+      name: 'Room 3 (Mini)',
+      type: 'PRIVATE_ROOM',
+      description:
+        'Compact private room with double bed, ceiling fan, wall charging socket, and shared bathroom with hot water geyser. Located 200m from Sri Venkateswara Swamy Temple.',
+      capacity: { adults: 2, children: 0 },
+      pricePerDay: 700,
+      bathroomType: 'Shared',
+      amenities: [
+        'Double Bed',
+        'Ceiling Fan',
+        'Wall Charging Socket',
+        'Shared Bathroom with Geyser',
+        'Purified RO Water'
+      ],
+      coverImage: '/images/rooms/room-3-1200.webp',
+      images: ['/images/rooms/room-3-1200.webp', '/images/rooms/shared-bath-1200.webp'],
+      active: true
+    });
+    created = true;
   }
 
-  const created = await Accommodation.create({
-    name: 'Room 3 (Mini)',
-    type: 'PRIVATE_ROOM',
-    description:
-      'Compact private room with double bed, ceiling fan, wall charging socket, and shared bathroom with hot water geyser. Located 200m from Sri Venkateswara Swamy Temple.',
-    capacity: { adults: 2, children: 0 },
-    pricePerDay: 700,
-    bathroomType: 'Shared',
-    amenities: [
-      'Double Bed',
-      'Ceiling Fan',
-      'Wall Charging Socket',
-      'Shared Bathroom with Geyser',
-      'Purified RO Water'
-    ],
-    images: ['/images/rooms/room-3-1200.webp', '/images/rooms/shared-bath-1200.webp'],
-    active: true
-  });
+  // Non-destructive canonical slug backfill across existing units
+  let slugsUpdated = 0;
+  const allUnits = await Accommodation.find();
+  for (const unit of allUnits) {
+    const expectedSlug = getCanonicalUnitSlug(unit);
+    if (unit.slug !== expectedSlug) {
+      unit.slug = expectedSlug;
+      await unit.save();
+      slugsUpdated++;
+    }
+  }
 
-  return { created: true, accommodationId: created._id.toString() };
+  return { created, accommodationId: existingRoom3._id.toString(), slugsUpdated };
 };
 
 /**
- * Non-destructively migrates legacy placeholder owner email and property contact
- * defaults in an existing database while preserving owner roles, passwords, MFA,
- * pricing, and bookings.
+ * Resolves the single authoritative primary Owner document across target credentials
+ * and legacy defaults ("owner" / "owner@vadapallitemple.com") so renaming
+ * ADMIN_USERNAME or ADMIN_EMAIL never spawns duplicate OWNER accounts.
+ */
+export const resolveTargetOwnerRecord = async (params?: {
+  targetUsername?: string;
+  targetEmail?: string;
+}) => {
+  const cleanUsername = (params?.targetUsername || process.env.ADMIN_USERNAME || 'owner')
+    .toLowerCase()
+    .trim();
+  const cleanEmail = (params?.targetEmail || process.env.ADMIN_EMAIL || DEFAULT_OWNER_EMAIL)
+    .toLowerCase()
+    .trim();
+
+  const byEmail = await Owner.findOne({ email: cleanEmail }).select('+passwordHash');
+  if (byEmail) return byEmail;
+
+  if (cleanUsername) {
+    const byUsername = await Owner.findOne({ username: cleanUsername }).select('+passwordHash');
+    if (byUsername) return byUsername;
+  }
+
+  const byLegacyEmail = await Owner.findOne({ email: LEGACY_DEFAULT_OWNER_EMAIL }).select('+passwordHash');
+  if (byLegacyEmail) return byLegacyEmail;
+
+  const byDefaultUsername = await Owner.findOne({ username: 'owner', role: 'OWNER' }).select('+passwordHash');
+  if (byDefaultUsername) return byDefaultUsername;
+
+  const primaryOwners = await Owner.find({ role: 'OWNER' }).select('+passwordHash').limit(2);
+  if (primaryOwners.length === 1) {
+    return primaryOwners[0];
+  }
+
+  return null;
+};
+
+/**
+ * Non-destructively migrates legacy placeholder owner email/username and property
+ * contact defaults in an existing database while preserving owner roles, passwords,
+ * MFA, pricing, and bookings.
  */
 export const syncLegacyOwnerAndContacts = async (
-  targetOwnerEmail: string = process.env.ADMIN_EMAIL || DEFAULT_OWNER_EMAIL
-): Promise<{ ownerEmailUpdated: boolean; settingsUpdated: boolean }> => {
+  targetOwnerEmail: string = process.env.ADMIN_EMAIL || DEFAULT_OWNER_EMAIL,
+  targetOwnerUsername: string = process.env.ADMIN_USERNAME || ''
+): Promise<{ ownerEmailUpdated: boolean; ownerUsernameUpdated: boolean; settingsUpdated: boolean }> => {
   const cleanTargetEmail = targetOwnerEmail.toLowerCase().trim();
+  const cleanTargetUsername = targetOwnerUsername.toLowerCase().trim();
   let ownerEmailUpdated = false;
+  let ownerUsernameUpdated = false;
   let settingsUpdated = false;
 
-  if (cleanTargetEmail && cleanTargetEmail !== LEGACY_DEFAULT_OWNER_EMAIL) {
-    const conflict = await Owner.findOne({ email: cleanTargetEmail });
-    if (!conflict) {
-      const legacyOwner = await Owner.findOne({ email: LEGACY_DEFAULT_OWNER_EMAIL });
-      if (legacyOwner) {
-        legacyOwner.email = cleanTargetEmail;
-        await legacyOwner.save();
+  const candidateOwner = await resolveTargetOwnerRecord({
+    targetEmail: cleanTargetEmail,
+    targetUsername: cleanTargetUsername || undefined
+  });
+
+  if (candidateOwner) {
+    let ownerDirty = false;
+    if (
+      cleanTargetEmail &&
+      candidateOwner.email !== cleanTargetEmail &&
+      (candidateOwner.email === LEGACY_DEFAULT_OWNER_EMAIL || candidateOwner.role === 'OWNER')
+    ) {
+      const emailConflict = await Owner.exists({
+        email: cleanTargetEmail,
+        _id: { $ne: candidateOwner._id }
+      });
+      if (!emailConflict) {
+        candidateOwner.email = cleanTargetEmail;
         ownerEmailUpdated = true;
+        ownerDirty = true;
       }
+    }
+
+    if (
+      cleanTargetUsername &&
+      candidateOwner.username !== cleanTargetUsername &&
+      (candidateOwner.username === 'owner' || candidateOwner.role === 'OWNER')
+    ) {
+      const usernameConflict = await Owner.exists({
+        username: cleanTargetUsername,
+        _id: { $ne: candidateOwner._id }
+      });
+      if (!usernameConflict) {
+        candidateOwner.username = cleanTargetUsername;
+        ownerUsernameUpdated = true;
+        ownerDirty = true;
+      }
+    }
+
+    if (ownerDirty) {
+      await candidateOwner.save();
     }
   }
 
@@ -169,5 +277,5 @@ export const syncLegacyOwnerAndContacts = async (
     }
   }
 
-  return { ownerEmailUpdated, settingsUpdated };
+  return { ownerEmailUpdated, ownerUsernameUpdated, settingsUpdated };
 };

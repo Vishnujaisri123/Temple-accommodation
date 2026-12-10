@@ -14,7 +14,12 @@ import type { AccommodationPreference, BookingSearchFilters } from '../utils/boo
 import { usePropertyInfo } from '../hooks/usePropertyInfo';
 import { getWhatsappUrl } from '../config/siteConfig';
 import { FALLBACK_HERO_IMAGE } from '../components/3d/templeAssets';
-import { DEFAULT_ACCOMMODATIONS } from '../data/accommodations';
+import {
+  DEFAULT_ACCOMMODATIONS,
+  mergeLiveAccommodations,
+  type AccommodationItem
+} from '../data/accommodations';
+import { API_BASE } from '../utils/api';
 import { TimedAccommodationCards } from '../components/rooms/TimedAccommodationCards';
 
 const CinematicTempleJourney = lazy(() => import('../components/3d/CinematicTempleJourney'));
@@ -83,6 +88,7 @@ const Home: React.FC = () => {
     error: null
   });
   const [isClientMounted, setIsClientMounted] = useState(false);
+  const [accommodations, setAccommodations] = useState<AccommodationItem[]>(DEFAULT_ACCOMMODATIONS);
 
   const propertyInfo = usePropertyInfo();
 
@@ -103,7 +109,21 @@ const Home: React.FC = () => {
 
   useEffect(() => {
     const mountTimer = window.setTimeout(() => setIsClientMounted(true), 0);
-    return () => window.clearTimeout(mountTimer);
+    const controller = new AbortController();
+    fetch(`${API_BASE}/accommodations`, { signal: controller.signal })
+      .then((r) => r.json())
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+          setAccommodations(mergeLiveAccommodations(json.data as AccommodationItem[]));
+        }
+      })
+      .catch(() => {
+        // Retain curated defaults gracefully when API is offline
+      });
+    return () => {
+      window.clearTimeout(mountTimer);
+      controller.abort();
+    };
   }, []);
 
   const filterQueryString = useMemo(() => buildFilterQueryString(activeFilters), [activeFilters]);
@@ -321,7 +341,7 @@ const Home: React.FC = () => {
       {/* 4. Authentic Accommodation Inventory Section (Full-Section Timed Room Photo Reveal) */}
       <section id="rooms" style={{ width: '100%', padding: 0 }}>
         <TimedAccommodationCards
-          accommodations={DEFAULT_ACCOMMODATIONS}
+          accommodations={accommodations}
           activeFilters={activeFilters}
           variant="fullbleed"
           showSectionHeader

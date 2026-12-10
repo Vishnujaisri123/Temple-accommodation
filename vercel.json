@@ -35,7 +35,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' https://checkout.razorpay.com 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.razorpay.com https://*.googleusercontent.com; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://maps.google.com; connect-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://lumberjack.razorpay.com https://*.onrender.com https://*.razorpay.com blob: data:; worker-src 'self' blob:;"
+          "value": "default-src 'self'; script-src 'self' https://checkout.razorpay.com 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.razorpay.com https://*.googleusercontent.com https://*.onrender.com; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://maps.google.com; connect-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://lumberjack.razorpay.com https://*.onrender.com https://*.razorpay.com blob: data:; worker-src 'self' blob:;"
         }
       ]
     },
@@ -96,7 +96,21 @@
       ]
     },
     {
+      "source": "/reset-password/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate, private" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
       "source": "/verify-email",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate, private" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
+      "source": "/verify-email/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate, private" },
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
@@ -140,56 +154,60 @@
   ],
   "rewrites": [
     {
-      "source": "/sitemap.xml",
-      "destination": "/sitemap.xml"
+      "source": "/book",
+      "destination": "/"
     },
     {
-      "source": "/robots.txt",
-      "destination": "/robots.txt"
+      "source": "/book/:path*",
+      "destination": "/"
     },
     {
-      "source": "/favicon.ico",
-      "destination": "/favicon.ico"
+      "source": "/rooms/:path*",
+      "destination": "/"
     },
     {
-      "source": "/favicon.svg",
-      "destination": "/favicon.svg"
+      "source": "/status",
+      "destination": "/"
     },
     {
-      "source": "/favicon-(.*).png",
-      "destination": "/favicon-$1.png"
+      "source": "/status/:path*",
+      "destination": "/"
     },
     {
-      "source": "/apple-touch-icon.png",
-      "destination": "/apple-touch-icon.png"
+      "source": "/payment/:path*",
+      "destination": "/"
     },
     {
-      "source": "/site.webmanifest",
-      "destination": "/site.webmanifest"
+      "source": "/verify",
+      "destination": "/"
     },
     {
-      "source": "/rooms",
-      "destination": "/rooms.html"
+      "source": "/verify/:path*",
+      "destination": "/"
     },
     {
-      "source": "/contact",
-      "destination": "/contact.html"
+      "source": "/admin",
+      "destination": "/"
     },
     {
-      "source": "/models/(.*)",
-      "destination": "/models/$1"
+      "source": "/admin/:path*",
+      "destination": "/"
     },
     {
-      "source": "/assets/(.*)",
-      "destination": "/assets/$1"
+      "source": "/reset-password",
+      "destination": "/"
     },
     {
-      "source": "/images/(.*)",
-      "destination": "/images/$1"
+      "source": "/reset-password/:path*",
+      "destination": "/"
     },
     {
-      "source": "/(.*)",
-      "destination": "/index.html"
+      "source": "/verify-email",
+      "destination": "/"
+    },
+    {
+      "source": "/verify-email/:path*",
+      "destination": "/"
     }
   ]
 }

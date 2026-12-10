@@ -2,7 +2,7 @@ import { Accommodation } from '../models/Accommodation';
 import { Bed } from '../models/Bed';
 import { Booking } from '../models/Booking';
 import { isPastDateTimeKolkata, formatKolkataDate, formatKolkataTime } from '../utils/dateTime';
-import { sortAccommodationsCanonical } from '../utils/accommodationOrder';
+import { getCanonicalUnitSlug, sortAccommodationsCanonical } from '../utils/accommodationOrder';
 
 export interface AvailabilitySummary {
   selectedCheckIn: string;
@@ -114,9 +114,9 @@ export class AvailabilityService {
         .flatMap(b => (b.bedIds || []).map(id => id.toString()))
     );
 
-    // Filter private rooms
+    // Filter private rooms accurately from active DB inventory
     const privateRoomsList = accommodations.filter(acc => acc.type === 'PRIVATE_ROOM');
-    const totalPrivateRooms = privateRoomsList.length || 3;
+    const totalPrivateRooms = privateRoomsList.length;
     const bookedPrivateRoomsCount = privateRoomsList.filter(acc => bookedAccommodationIds.has(acc._id.toString())).length;
     const availablePrivateRoomsCount = Math.max(0, totalPrivateRooms - bookedPrivateRoomsCount);
     const availablePrivateRoomIds = privateRoomsList
@@ -124,7 +124,7 @@ export class AvailabilityService {
       .map(acc => acc._id.toString());
 
     // Filter hall beds
-    const totalHallBeds = beds.length || 5;
+    const totalHallBeds = beds.length;
     const bookedHallBedsCount = beds.filter(b => bookedBedIds.has(b._id.toString())).length;
     const availableHallBedsCount = Math.max(0, totalHallBeds - bookedHallBedsCount);
     const availableBedIds = beds
@@ -158,10 +158,12 @@ export class AvailabilityService {
     };
 
     const accommodationsData = accommodations.map(acc => {
+      const slug = getCanonicalUnitSlug(acc);
       if (acc.type === 'PRIVATE_ROOM') {
         const isBooked = bookedAccommodationIds.has(acc._id.toString());
         return {
           ...acc.toObject(),
+          slug,
           available: !isBooked
         };
       } else {
@@ -169,6 +171,7 @@ export class AvailabilityService {
         const availableBeds = hallBeds.filter(b => !bookedBedIds.has(b._id.toString()));
         return {
           ...acc.toObject(),
+          slug,
           totalBeds: hallBeds.length,
           availableBeds: availableBeds.length,
           availableBedIds: availableBeds.map(b => b._id.toString()),

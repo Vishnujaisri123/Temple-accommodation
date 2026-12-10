@@ -20,3 +20,14 @@ export const getApiBase = (): string => {
 };
 
 export const API_BASE = getApiBase();
+
+export const getApiOrigin = (): string => API_BASE.replace(/\/api\/?$/, '');
+
+export const resolveMediaUrl = (urlOrPath?: string): string => {
+  if (!urlOrPath) return '';
+  if (urlOrPath.startsWith('/api/')) {
+    const origin = getApiOrigin();
+    return origin ? `${origin}${urlOrPath}` : urlOrPath;
+  }
+  return urlOrPath;
+};

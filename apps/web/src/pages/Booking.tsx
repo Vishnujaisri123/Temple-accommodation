@@ -9,6 +9,7 @@ import { API_BASE } from '../utils/api';
 import {
   DEFAULT_ACCOMMODATIONS,
   getUnitPhotoSet,
+  mergeLiveAccommodations,
   sortAccommodationsCanonical,
   type AccommodationItem
 } from '../data/accommodations';
@@ -116,6 +117,10 @@ const Booking: React.FC = () => {
     percent: 12
   });
   const [loadingInitial, setLoadingInitial] = useState(true);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
+  const [missingRequestedUnitName, setMissingRequestedUnitName] = useState<string | null>(null);
+  const [inventoryReloadKey, setInventoryReloadKey] = useState(0);
+  const [initialAccQuery] = useState(() => searchParams.get('acc') || '');
   const [accommodationFilter, setAccommodationFilter] = useState<AccommodationPreference>(
     initialFilters.accommodationType
   );
@@ -153,17 +158,24 @@ const Booking: React.FC = () => {
   const [holdRemainingSeconds, setHoldRemainingSeconds] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Fetch Accommodations List from Backend
+  // Fetch Accommodations List from Backend cleanly without silently switching requested units
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 9000);
+
     const fetchAccommodations = async () => {
+      if (active) {
+        setLoadingInitial(true);
+        setInventoryError(null);
+      }
       try {
         const [accRes, settingsRes] = await Promise.all([
-          fetch(`${API_BASE}/accommodations`),
-          fetch(`${API_BASE}/accommodations/public-settings`)
+          fetch(`${API_BASE}/accommodations`, { signal: controller.signal }),
+          fetch(`${API_BASE}/accommodations/public-settings`, { signal: controller.signal }).catch(() => null)
         ]);
 
-        if (settingsRes.ok) {
+        if (settingsRes && settingsRes.ok) {
           const settingsJson = await settingsRes.json();
           if (active && settingsJson?.success && settingsJson.data) {
             const d = settingsJson.data;
@@ -173,30 +185,72 @@ const Booking: React.FC = () => {
           }
         }
 
-        if (accRes.ok) {
-          const data = await accRes.json();
-          if (active && data.success && Array.isArray(data.data) && data.data.length > 0) {
-            const liveList = sortAccommodationsCanonical(data.data as AccommodationItem[]);
-            setAccommodations(liveList);
+        if (!accRes.ok) {
+          throw new Error(`Unable to load live room inventory (HTTP ${accRes.status}).`);
+        }
 
-            setSelectedAccId((prevId) => {
-              const targetHint = id || searchParams.get('acc') || prevId;
-              const matched = resolveAccommodationByParam(liveList, targetHint);
-              return matched ? matched._id : liveList[0]._id;
-            });
+        const data = await accRes.json();
+        if (!data.success || !Array.isArray(data.data) || data.data.length === 0) {
+          throw new Error(data.message || 'Live room inventory returned no active accommodations.');
+        }
+
+        const mergedList = mergeLiveAccommodations(data.data as AccommodationItem[]);
+        const targetHint = id || initialAccQuery;
+        const matched = targetHint ? resolveAccommodationByParam(mergedList, targetHint) : null;
+
+        if (!active) return;
+
+        if (targetHint && !matched) {
+          // Requested room (e.g. /book/room-3) is missing or disabled on the server.
+          // Preserve requested room visibly as unavailable and NEVER silently switch to Room 1.
+          const requestedDefault = resolveAccommodationByParam(DEFAULT_ACCOMMODATIONS, targetHint);
+          if (requestedDefault) {
+            const preservedOfflineUnit: AccommodationItem = {
+              ...requestedDefault,
+              active: false
+            };
+            const listWithPreserved = sortAccommodationsCanonical([
+              ...mergedList,
+              preservedOfflineUnit
+            ]);
+            setAccommodations(listWithPreserved);
+            setSelectedAccId(preservedOfflineUnit._id);
+            setMissingRequestedUnitName(preservedOfflineUnit.name);
+            setInventoryError(null);
+            return;
           }
         }
-      } catch {
-        // Fallback to baseline inventory cleanly without displaying diagnostics
+
+        setMissingRequestedUnitName(null);
+        setInventoryError(null);
+        setAccommodations(mergedList);
+        setSelectedAccId((prevId) => {
+          if (matched) return matched._id;
+          const keepExisting = resolveAccommodationByParam(mergedList, prevId);
+          return keepExisting ? keepExisting._id : mergedList[0]._id;
+        });
+      } catch (err: unknown) {
+        if (!active) return;
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        setInventoryError(
+          isAbort
+            ? 'Loading room inventory timed out. Please retry before submitting your booking.'
+            : err instanceof Error
+              ? err.message
+              : 'Unable to reach booking server to verify room inventory. Please retry.'
+        );
       } finally {
+        window.clearTimeout(timeoutId);
         if (active) setLoadingInitial(false);
       }
     };
     fetchAccommodations();
     return () => {
       active = false;
+      controller.abort();
+      window.clearTimeout(timeoutId);
     };
-  }, [id, searchParams]);
+  }, [id, initialAccQuery, inventoryReloadKey]);
 
   // Persist non-personal search filters into sessionStorage & query string for reload / Back navigation
   useEffect(() => {
@@ -315,6 +369,9 @@ const Booking: React.FC = () => {
       setErrorMessage(null);
       const target = accommodations.find((a) => a._id === accId);
       if (target) {
+        if (target.active && isMongoId(target._id)) {
+          setMissingRequestedUnitName(null);
+        }
         const slug = getCanonicalAccommodationSlug(target);
         const qs = buildFilterQueryString({
           checkInDate,
@@ -405,22 +462,39 @@ const Booking: React.FC = () => {
   };
 
   // Validate Availability for Active Selection
+  const isRequestedUnitInactiveOrOffline = Boolean(
+    activeAccommodation && (!activeAccommodation.active || Boolean(missingRequestedUnitName && !isMongoId(activeAccommodation._id)))
+  );
+
   const isSelectionUnavailable = useMemo(() => {
-    if (!liveAvailability || !activeAccommodation) return false;
+    if (!activeAccommodation) return false;
+    if (isRequestedUnitInactiveOrOffline) return true;
+    if (!liveAvailability) return false;
     if (activeAccommodation.type === 'PRIVATE_ROOM') {
-      return !liveAvailability.privateRooms.availableIds.includes(activeAccommodation._id);
+      const availIds = liveAvailability.privateRooms?.availableIds;
+      return Array.isArray(availIds) ? !availIds.includes(activeAccommodation._id) : false;
     }
     if (activeAccommodation.type === 'HALL') {
       return liveAvailability.hall.available === 0;
     }
     return false;
-  }, [liveAvailability, activeAccommodation]);
+  }, [liveAvailability, activeAccommodation, isRequestedUnitInactiveOrOffline]);
 
   // Step 1 -> Step 2 (Review)
   const handleProceedToReview = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
+    if (loadingInitial) {
+      setErrorMessage('Still loading live room inventory from server. Please wait a moment.');
+      return;
+    }
+    if (inventoryError || isRequestedUnitInactiveOrOffline) {
+      setErrorMessage(
+        `${activeAccommodation?.name || 'Requested unit'} is currently unavailable in live server inventory or inventory check failed. Please retry instead of switching rooms.`
+      );
+      return;
+    }
     if (!checkInDate || !checkInTime) {
       setErrorMessage('Please select both check-in date and check-in time in Asia/Kolkata.');
       return;
@@ -1084,6 +1158,87 @@ const Booking: React.FC = () => {
                 </select>
               </div>
 
+              {/* Inventory Loading, Failure Retry & Unavailable Unit Alerts */}
+              {loadingInitial && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  style={{
+                    marginBottom: '1rem',
+                    padding: '0.75rem 1rem',
+                    backgroundColor: 'var(--bg-sandstone-light)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: '0.84rem',
+                    color: 'var(--color-primary)'
+                  }}
+                >
+                  Loading live room inventory and official tariffs from the booking server...
+                </div>
+              )}
+
+              {!loadingInitial && inventoryError && (
+                <div
+                  role="alert"
+                  style={{
+                    marginBottom: '1rem',
+                    padding: '0.85rem 1.05rem',
+                    backgroundColor: '#FFF5F5',
+                    border: '1px solid rgba(140, 59, 55, 0.35)',
+                    borderRadius: 'var(--radius-sm)',
+                    color: '#991B1B',
+                    fontSize: '0.86rem',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <span>{inventoryError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setInventoryReloadKey((k) => k + 1)}
+                    className="btn btn-secondary"
+                    style={{ padding: '0.38rem 0.85rem', fontSize: '0.76rem' }}
+                  >
+                    Retry Inventory
+                  </button>
+                </div>
+              )}
+
+              {!loadingInitial && !inventoryError && missingRequestedUnitName && (
+                <div
+                  role="alert"
+                  style={{
+                    marginBottom: '1rem',
+                    padding: '0.85rem 1.05rem',
+                    backgroundColor: '#FFFBEB',
+                    border: '1px solid #F59E0B',
+                    borderRadius: 'var(--radius-sm)',
+                    color: '#92400E',
+                    fontSize: '0.86rem',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <span>
+                    <strong>{missingRequestedUnitName}</strong> is currently unavailable or inactive in live server inventory. Your selection has been preserved cleanly without switching to another room.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setInventoryReloadKey((k) => k + 1)}
+                    className="btn btn-secondary"
+                    style={{ padding: '0.38rem 0.85rem', fontSize: '0.76rem' }}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
               {/* Interactive Accommodation Selection Cards (Accessible Radio Group) */}
               <div
                 role="radiogroup"
@@ -1105,13 +1260,15 @@ const Booking: React.FC = () => {
                       : `Max ${acc.capacity?.adults || 2} Adults`
                     : 'Individual Single Bed';
 
-                  let availabilityStatus: { text: string; color: string; bg: string } = {
-                    text: 'Select date & time below to check',
-                    color: 'var(--text-muted)',
-                    bg: 'var(--bg-sandstone-light)'
-                  };
+                  let availabilityStatus: { text: string; color: string; bg: string } = !acc.active
+                    ? { text: 'Unavailable in Live Inventory', color: '#991B1B', bg: '#FFF5F5' }
+                    : {
+                        text: 'Select date & time below to check',
+                        color: 'var(--text-muted)',
+                        bg: 'var(--bg-sandstone-light)'
+                      };
 
-                  if (checkInDate && checkInTime) {
+                  if (acc.active && checkInDate && checkInTime) {
                     if (availabilityState.loading || loadingInitial) {
                       availabilityStatus = {
                         text: 'Checking live availability...',
@@ -1126,7 +1283,8 @@ const Booking: React.FC = () => {
                       };
                     } else if (liveAvailability) {
                       if (isPrivateRoom) {
-                        const isAvail = liveAvailability.privateRooms.availableIds.includes(acc._id);
+                        const availIds = liveAvailability.privateRooms?.availableIds;
+                        const isAvail = Array.isArray(availIds) ? availIds.includes(acc._id) : true;
                         availabilityStatus = isAvail
                           ? { text: 'Available for Stay Window', color: '#15803D', bg: '#F0FDF4' }
                           : { text: 'Unavailable for Stay Window', color: '#B45309', bg: '#FFFBEB' };
@@ -1665,22 +1823,48 @@ const Booking: React.FC = () => {
 
             <button
               type="submit"
-              disabled={isSelectionUnavailable || availabilityState.loading}
+              disabled={
+                loadingInitial ||
+                Boolean(inventoryError) ||
+                isRequestedUnitInactiveOrOffline ||
+                isSelectionUnavailable ||
+                availabilityState.loading
+              }
               className="btn-primary"
               style={{
                 width: '100%',
                 padding: '1rem',
                 fontSize: '0.92rem',
                 letterSpacing: '0.1em',
-                opacity: isSelectionUnavailable || availabilityState.loading ? 0.55 : 1,
-                cursor: isSelectionUnavailable || availabilityState.loading ? 'not-allowed' : 'pointer'
+                opacity:
+                  loadingInitial ||
+                  Boolean(inventoryError) ||
+                  isRequestedUnitInactiveOrOffline ||
+                  isSelectionUnavailable ||
+                  availabilityState.loading
+                    ? 0.55
+                    : 1,
+                cursor:
+                  loadingInitial ||
+                  Boolean(inventoryError) ||
+                  isRequestedUnitInactiveOrOffline ||
+                  isSelectionUnavailable ||
+                  availabilityState.loading
+                    ? 'not-allowed'
+                    : 'pointer'
               }}
             >
-              {availabilityState.loading
-                ? 'Checking Live Availability...'
-                : isSelectionUnavailable
-                  ? 'Slot Unavailable • Choose Another Time'
-                  : 'Review Stay & Terms →'}
+              {loadingInitial
+                ? 'Loading Room Inventory...'
+                : inventoryError
+                  ? 'Inventory Unavailable • Retry Above'
+                  : isRequestedUnitInactiveOrOffline
+                    ? `${activeAccommodation?.name || 'Room'} Currently Unavailable`
+                    : availabilityState.loading
+                      ? 'Checking Live Availability...'
+                      : isSelectionUnavailable
+                        ? 'Slot Unavailable • Choose Another Time'
+                        : 'Review Stay & Terms →'}
             </button>
           </form>
         )}

@@ -20,7 +20,11 @@ import { Accommodation } from './models/Accommodation';
 import { Bed } from './models/Bed';
 import { Owner } from './models/Owner';
 import { Settings } from './models/Settings';
-import { ensureRoom3MiniSeeded, syncLegacyOwnerAndContacts } from './utils/accommodationOrder';
+import {
+  ensureRoom3MiniSeeded,
+  resolveTargetOwnerRecord,
+  syncLegacyOwnerAndContacts
+} from './utils/accommodationOrder';
 import {
   DEFAULT_OWNER_EMAIL,
   PROPERTY_DISPLAY_NAME,
@@ -71,6 +75,7 @@ app.use(cors({
 }));
 
 app.use(cookieParser());
+app.use('/api/admin/uploads', express.json({ limit: '6mb' }));
 app.use(
   express.json({
     limit: '1mb',
@@ -113,16 +118,17 @@ const seedDB = async () => {
     }
   }
 
-  // Seed default Owner account or synchronize email safely (no hardcoded password in code)
-  const targetUsername = (process.env.ADMIN_USERNAME || 'owner').toLowerCase();
+  // Seed default Owner account or synchronize username/email safely (no hardcoded password in code)
+  const targetUsername = (process.env.ADMIN_USERNAME || 'owner').toLowerCase().trim();
   const targetEmail = (process.env.ADMIN_EMAIL || DEFAULT_OWNER_EMAIL).toLowerCase().trim();
   const configuredPassword = process.env.ADMIN_PASSWORD || '';
 
-  await syncLegacyOwnerAndContacts(targetEmail);
+  await syncLegacyOwnerAndContacts(targetEmail, process.env.ADMIN_USERNAME ? targetUsername : '');
 
-  const existingOwner = await Owner.findOne({
-    $or: [{ username: targetUsername }, { email: targetEmail }]
-  }).select('+passwordHash');
+  const existingOwner = await resolveTargetOwnerRecord({
+    targetUsername,
+    targetEmail
+  });
 
   if (!existingOwner) {
     console.log('Seeding initial default Owner account...');
@@ -143,7 +149,7 @@ const seedDB = async () => {
       console.log(`Default owner created for username="${targetUsername}".`);
     }
   } else {
-    // Preserve role & existing password hash; sync email only if non-conflicting
+    // Preserve role & existing production password hash; mark email verified if needed
     let dirty = false;
     if (!existingOwner.isEmailVerified) {
       existingOwner.isEmailVerified = true;

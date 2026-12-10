@@ -1,6 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
 export interface IAccommodation extends Document {
+  slug?: 'room-1' | 'room-2' | 'room-3' | 'hall';
   name: string;
   type: 'PRIVATE_ROOM' | 'HALL';
   description: string;
@@ -11,12 +12,14 @@ export interface IAccommodation extends Document {
   pricePerDay: number;
   bathroomType: string;
   amenities: string[];
+  coverImage?: string;
   images: string[];
   active: boolean;
   lockVersion?: number;
 }
 
 const accommodationSchema = new Schema({
+  slug: { type: String, enum: ['room-1', 'room-2', 'room-3', 'hall'], sparse: true },
   name: { type: String, required: true },
   type: { type: String, enum: ['PRIVATE_ROOM', 'HALL'], required: true },
   description: { type: String, required: true },
@@ -27,6 +30,7 @@ const accommodationSchema = new Schema({
   pricePerDay: { type: Number, required: true },
   bathroomType: { type: String, required: true },
   amenities: [{ type: String }],
+  coverImage: { type: String },
   images: [{ type: String }],
   active: { type: Boolean, default: true },
   lockVersion: { type: Number, default: 0 }

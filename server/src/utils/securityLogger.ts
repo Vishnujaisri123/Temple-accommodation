@@ -33,7 +33,9 @@ export type SecurityEventType =
   | 'PAYMENT_SETTINGS_UNAUTHORIZED_ATTEMPT'
   | 'AUTH_MFA_ENABLED'
   | 'AUTH_MFA_DISABLED'
-  | 'AUTH_MFA_FAILED';
+  | 'AUTH_MFA_FAILED'
+  | 'OWNER_ROOM_PHOTO_UPLOADED'
+  | 'OWNER_ROOM_UPDATED';
 
 export interface SecurityEventMetadata {
   ip?: string;

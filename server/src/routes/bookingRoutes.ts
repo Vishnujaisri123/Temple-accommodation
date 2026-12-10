@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { createBooking } from '../controllers/bookingController';
 import { AvailabilityService } from '../services/availabilityService';
+import { BookingService } from '../services/BookingService';
 import { Booking } from '../models/Booking';
 import {
   requireBookingOwnership,
@@ -45,6 +46,37 @@ router.get('/availability', scrapingProtectionRateLimiter, async (req: Request, 
     });
   } catch (error: any) {
     res.status(400).json({ success: false, message: error.message || 'Error checking availability' });
+  }
+});
+
+// Authoritative server stay price quote (no hold created; matches createBookingHold billing rules)
+router.get('/quote', scrapingProtectionRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const { accommodationId, checkIn, checkOut, bedIds } = req.query;
+    if (
+      typeof accommodationId !== 'string' ||
+      !accommodationId.trim() ||
+      typeof checkIn !== 'string' ||
+      typeof checkOut !== 'string'
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'accommodationId, checkIn, and checkOut query parameters are required.'
+      });
+    }
+    const parsedBedIds =
+      typeof bedIds === 'string' && bedIds.trim()
+        ? bedIds.split(',').map((id) => id.trim()).filter(Boolean)
+        : [];
+    const quote = await BookingService.calculateStayQuote({
+      accommodationIdOrSlug: accommodationId,
+      checkIn,
+      checkOut,
+      bedIds: parsedBedIds
+    });
+    return res.json({ success: true, data: quote });
+  } catch (error: any) {
+    return res.status(400).json({ success: false, message: error.message || 'Error computing stay quote.' });
   }
 });
 

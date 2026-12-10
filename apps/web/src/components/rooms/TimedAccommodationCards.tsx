@@ -755,6 +755,22 @@ export const TimedAccommodationCards: React.FC<TimedAccommodationCardsProps> = (
               >
                 Bath: {displayedUnit.bathroomType}
               </span>
+              {Array.isArray(displayedUnit.amenities) &&
+                displayedUnit.amenities.slice(0, 4).map((amenity, idx) => (
+                  <span
+                    key={`${amenity}-${idx}`}
+                    style={{
+                      fontSize: '0.75rem',
+                      padding: '0.26rem 0.65rem',
+                      backgroundColor: 'rgba(226, 184, 87, 0.16)',
+                      border: '1px solid rgba(226, 184, 87, 0.38)',
+                      borderRadius: '4px',
+                      color: '#FAF6ED'
+                    }}
+                  >
+                    {amenity}
+                  </span>
+                ))}
               {displayedPhotoSet.gallery.length > 0 && (
                 <button
                   type="button"
@@ -779,7 +795,9 @@ export const TimedAccommodationCards: React.FC<TimedAccommodationCardsProps> = (
                 >
                   {showingGalleryOnDisplayed
                     ? `Show ${displayedUnit.name} Photo`
-                    : 'View Shared Bathroom'}
+                    : displayedPhotoSet.gallery.some((g) => g.src1200.includes('shared-bath'))
+                      ? 'View Shared Bathroom'
+                      : 'View Room Gallery'}
                 </button>
               )}
             </div>

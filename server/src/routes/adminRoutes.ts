@@ -6,7 +6,8 @@ import bcrypt from 'bcryptjs';
 import { Booking } from '../models/Booking';
 import { Accommodation } from '../models/Accommodation';
 import { Bed } from '../models/Bed';
-import { sortAccommodationsCanonical } from '../utils/accommodationOrder';
+import { MediaAsset } from '../models/MediaAsset';
+import { getCanonicalUnitSlug, sortAccommodationsCanonical } from '../utils/accommodationOrder';
 import { Settings } from '../models/Settings';
 import { Owner } from '../models/Owner';
 import { PaymentAuditLog } from '../models/PaymentAuditLog';
@@ -41,7 +42,9 @@ import {
   SettingsUpdateSchema,
   VerifyPaymentSchema,
   RejectBookingSchema,
-  InventoryToggleSchema
+  InventoryToggleSchema,
+  AccommodationUpdateSchema,
+  RoomImageUploadSchema
 } from '@vadapalli/validation';
 import {
   generateBase32Secret,
@@ -1037,7 +1040,10 @@ router.get('/inventory', requireOwnerAuth, async (req: AuthenticatedRequest, res
       Accommodation.find(),
       Bed.find().populate('accommodationId', 'name').sort({ bedNumber: 1 })
     ]);
-    const accommodations = sortAccommodationsCanonical(rawAccommodations);
+    const accommodations = sortAccommodationsCanonical(rawAccommodations).map((acc) => ({
+      ...acc.toObject(),
+      slug: getCanonicalUnitSlug(acc)
+    }));
 
     res.json({
       success: true,
@@ -1048,6 +1054,138 @@ router.get('/inventory', requireOwnerAuth, async (req: AuthenticatedRequest, res
     });
   } catch (error: any) {
     handleServerError(res, error);
+  }
+});
+
+// Detect image MIME strictly from binary magic bytes so spoofed extensions/MIME headers are rejected
+const detectBinaryImageMime = (buf: Buffer): 'image/jpeg' | 'image/png' | 'image/webp' | null => {
+  if (buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') {
+    return 'image/webp';
+  }
+  return null;
+};
+
+// POST /api/admin/uploads/room-image — Persistent MongoDB image upload for authenticated OWNER only
+router.post('/uploads/room-image', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.owner || req.owner.role !== 'OWNER') {
+      return res.status(403).json({ success: false, message: 'Only the property owner can upload room photos.' });
+    }
+
+    const parsed = RoomImageUploadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: parsed.error.issues[0]?.message || 'Invalid room image upload payload.'
+      });
+    }
+
+    const { filename, mimeType, dataBase64 } = parsed.data;
+    const buffer = Buffer.from(dataBase64, 'base64');
+    if (buffer.length === 0 || buffer.length > 4.5 * 1024 * 1024) {
+      return res.status(400).json({ success: false, message: 'Uploaded image must be between 1 byte and 4.5 MB.' });
+    }
+
+    const detectedMime = detectBinaryImageMime(buffer);
+    if (!detectedMime || detectedMime !== mimeType) {
+      return res.status(400).json({
+        success: false,
+        message: 'Uploaded file signature does not match a valid JPEG, PNG, or WebP image.'
+      });
+    }
+
+    const asset = await MediaAsset.create({
+      filename: filename.replace(/[^a-zA-Z0-9._-]/g, '_'),
+      contentType: detectedMime,
+      data: buffer,
+      sizeBytes: buffer.length,
+      uploadedBy: req.owner.username
+    });
+
+    securityLogger.logAuth('OWNER_ROOM_PHOTO_UPLOADED', req, {
+      username: req.owner.username,
+      details: { mediaId: asset._id.toString(), sizeBytes: buffer.length, contentType: detectedMime }
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Room photo uploaded to persistent storage.',
+      data: {
+        mediaId: asset._id.toString(),
+        url: `/api/accommodations/media/${asset._id.toString()}`,
+        contentType: detectedMime,
+        sizeBytes: buffer.length
+      }
+    });
+  } catch (error: any) {
+    handleServerError(res, error, 'Error storing uploaded room image.');
+  }
+});
+
+// PUT /api/admin/accommodations/:id — Owner edits room description, amenities, cover photo & gallery
+router.put('/accommodations/:id', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.owner || req.owner.role !== 'OWNER') {
+      return res.status(403).json({ success: false, message: 'Only the property owner can edit accommodation details.' });
+    }
+
+    const targetId = String(req.params.id || '').trim();
+    const isObjId = mongoose.isValidObjectId(targetId);
+    const unit = isObjId
+      ? await Accommodation.findById(targetId)
+      : await Accommodation.findOne({ slug: targetId.toLowerCase() });
+
+    if (!unit) {
+      return res.status(404).json({ success: false, message: 'Accommodation unit not found.' });
+    }
+
+    const parsed = AccommodationUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: parsed.error.issues[0]?.message || 'Invalid accommodation update payload.'
+      });
+    }
+
+    const updates = parsed.data;
+    if (updates.description !== undefined) unit.description = updates.description;
+    if (updates.amenities !== undefined) {
+      unit.amenities = Array.from(new Set(updates.amenities.map((a) => a.trim()).filter(Boolean)));
+    }
+    if (updates.images !== undefined) {
+      unit.images = Array.from(new Set(updates.images));
+    }
+    if (updates.coverImage !== undefined) {
+      unit.coverImage = updates.coverImage || undefined;
+      if (updates.coverImage && !unit.images.includes(updates.coverImage)) {
+        unit.images = [updates.coverImage, ...unit.images];
+      }
+    }
+    if (updates.bathroomType !== undefined) unit.bathroomType = updates.bathroomType;
+    if (updates.pricePerDay !== undefined) unit.pricePerDay = updates.pricePerDay;
+    if (updates.active !== undefined) unit.active = updates.active;
+    if (!unit.slug) unit.slug = getCanonicalUnitSlug(unit);
+
+    await unit.save();
+
+    securityLogger.logAuth('OWNER_ROOM_UPDATED', req, {
+      username: req.owner.username,
+      details: { accommodationId: unit._id.toString(), name: unit.name, slug: unit.slug }
+    });
+
+    return res.json({
+      success: true,
+      message: `${unit.name} details and photos saved.`,
+      data: {
+        ...unit.toObject(),
+        slug: getCanonicalUnitSlug(unit)
+      }
+    });
+  } catch (error: any) {
+    handleServerError(res, error, 'Error updating accommodation details.');
   }
 });
 

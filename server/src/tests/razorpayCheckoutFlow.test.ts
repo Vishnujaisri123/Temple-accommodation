@@ -32,10 +32,12 @@ import { PaymentAuditLog } from '../models/PaymentAuditLog';
 import { Settings } from '../models/Settings';
 import { WebhookEvent } from '../models/WebhookEvent';
 import { BookingService } from '../services/BookingService';
+import { EmailService } from '../services/emailService';
 import { RazorpayService } from '../services/RazorpayService';
 import {
   ensureRoom3MiniSeeded,
   getPrasadamInclusionText,
+  resolveTargetOwnerRecord,
   syncLegacyOwnerAndContacts
 } from '../utils/accommodationOrder';
 import {
@@ -794,6 +796,28 @@ async function runTests() {
         roomsHtml.includes('<title>Vadapalli Rooms Near Sri Venkateswara Swamy Temple | VDR</title>'),
         'Prerendered /rooms page has VDR SEO title'
       );
+      const room3DetailHtml = fs.readFileSync(path.join(webDistDir, 'rooms/room-3.html'), 'utf-8');
+      assert(
+        fs.existsSync(path.join(webDistDir, 'rooms/room-1.html')) &&
+          fs.existsSync(path.join(webDistDir, 'rooms/room-2.html')) &&
+          fs.existsSync(path.join(webDistDir, 'rooms/hall.html')) &&
+          room3DetailHtml.includes('Room 3 (Mini)') &&
+          room3DetailHtml.includes('700') &&
+          room3DetailHtml.includes('/book/room-3'),
+        'Prerendered /rooms/* detail HTML pages exist for all units including Room 3 (Mini)'
+      );
+      const rootVercelConfig = JSON.parse(
+        fs.readFileSync(path.resolve(__dirname, '../../../vercel.json'), 'utf-8')
+      );
+      assert(
+        Array.isArray(rootVercelConfig.rewrites) &&
+          rootVercelConfig.rewrites.some((r: any) => r.source === '/book' && r.destination === '/') &&
+          rootVercelConfig.rewrites.some((r: any) => r.source === '/book/:path*' && r.destination === '/') &&
+          rootVercelConfig.rewrites.some((r: any) => r.source === '/status' && r.destination === '/') &&
+          !rootVercelConfig.rewrites.some((r: any) => r.destination === '/index.html') &&
+          !rootVercelConfig.rewrites.some((r: any) => String(r.source || '').startsWith('/api')),
+        'vercel.json uses scoped client rewrites to "/" compatible with cleanUrls without capturing /api routes'
+      );
       assert(
         homeHtml.includes('Room 3 (Mini)') &&
           homeHtml.includes('/book/room-3') &&
@@ -1119,7 +1143,297 @@ async function runTests() {
       'Cancelled/rejected booking QR scan immediately reports invalid/cancelled'
     );
 
-    // Rate limiting check on QR verification endpoint (30 req / 5 min)
+    // ---------------------------------------------------------
+    // 10. ROOM 3 (MINI) QUOTE & AVAILABILITY, OWNER MEDIA UPLOAD & ROOM EDIT, PASSWORD RESET RECOVERY
+    // ---------------------------------------------------------
+    await Settings.updateOne({}, { $set: { gstEnabled: true, gstPercent: 12 } }, { upsert: true });
+    const room3Doc = await Accommodation.findOne({ $or: [{ slug: 'room-3' }, { name: /room\s*3|mini/i }] });
+    assert(Boolean(room3Doc), 'Room 3 (Mini) exists in database with canonical record');
+    const room3Id = room3Doc!._id.toString();
+
+    const quote12CheckIn = new Date(Date.now() + 96 * 60 * 60 * 1000).toISOString();
+    const quote12CheckOut = new Date(Date.now() + 108 * 60 * 60 * 1000).toISOString();
+    const quote24CheckOut = new Date(Date.now() + 120 * 60 * 60 * 1000).toISOString();
+
+    const quote12Res = await jsonRequest(
+      baseUrl,
+      'GET',
+      `/api/bookings/quote?accommodationId=${encodeURIComponent(room3Id)}&checkIn=${encodeURIComponent(quote12CheckIn)}&checkOut=${encodeURIComponent(quote12CheckOut)}`
+    );
+    const quote12Data = (quote12Res.body.data || {}) as Record<string, unknown>;
+    assert(
+      quote12Res.status === 200 &&
+        quote12Data.slug === 'room-3' &&
+        quote12Data.baseAmount === 700 &&
+        quote12Data.gstAmount === 84 &&
+        quote12Data.totalAmount === 784 &&
+        quote12Data.expectedAmountPaise === 78400,
+      'GET /api/bookings/quote returns exact Room 3 12-hour server quote (Rs 700 + Rs 84 GST = Rs 784)'
+    );
+
+    const quote24Res = await jsonRequest(
+      baseUrl,
+      'GET',
+      `/api/bookings/quote?accommodationId=${encodeURIComponent(room3Id)}&checkIn=${encodeURIComponent(quote12CheckIn)}&checkOut=${encodeURIComponent(quote24CheckOut)}`
+    );
+    const quote24Data = (quote24Res.body.data || {}) as Record<string, unknown>;
+    assert(
+      quote24Res.status === 200 &&
+        quote24Data.baseAmount === 1400 &&
+        quote24Data.gstAmount === 168 &&
+        quote24Data.totalAmount === 1568 &&
+        quote24Data.expectedAmountPaise === 156800,
+      'GET /api/bookings/quote returns exact Room 3 24-hour server quote (Rs 1,400 + Rs 168 GST = Rs 1,568)'
+    );
+
+    // Booked Room 3 slot -> unavailable, open Room 3 slot -> available, total privateRooms === 3
+    const openAvailRes = await jsonRequest(
+      baseUrl,
+      'GET',
+      `/api/bookings/availability?checkIn=${encodeURIComponent(quote12CheckIn)}&checkOut=${encodeURIComponent(quote12CheckOut)}`
+    );
+    const openSummary = (openAvailRes.body.summary as Record<string, Record<string, number>>) || {};
+    const openAccomms = (openAvailRes.body.accommodations as Array<Record<string, unknown>>) || [];
+    const openRoom3Avail = openAccomms.find((a) => a.slug === 'room-3');
+    assert(
+      openAvailRes.status === 200 &&
+        openSummary.privateRooms?.total === 3 &&
+        openRoom3Avail?.available === true,
+      'Availability API reflects all 3 private rooms and marks unbooked Room 3 slot available'
+    );
+
+    await BookingService.createBookingHold({
+      customerName: 'Room Three Test Guest',
+      phone: '9951783995',
+      address: 'Vadapalli, AP',
+      accommodationType: 'PRIVATE_ROOM',
+      accommodationId: room3Id,
+      bedIds: [],
+      checkIn: quote12CheckIn,
+      checkOut: quote12CheckOut,
+      adults: 2,
+      children: 0,
+      childrenAges: [],
+      policyAccepted: true
+    });
+
+    const bookedAvailRes = await jsonRequest(
+      baseUrl,
+      'GET',
+      `/api/bookings/availability?checkIn=${encodeURIComponent(quote12CheckIn)}&checkOut=${encodeURIComponent(quote12CheckOut)}`
+    );
+    const bookedAccomms = (bookedAvailRes.body.accommodations as Array<Record<string, unknown>>) || [];
+    const bookedRoom3Avail = bookedAccomms.find((a) => a.slug === 'room-3');
+    assert(
+      bookedAvailRes.status === 200 &&
+        bookedRoom3Avail?.available === false &&
+        (bookedAvailRes.body.summary as Record<string, Record<string, number>>)?.privateRooms?.available === 2,
+      'Booked Room 3 slot reports available: false while preserving total privateRooms = 3'
+    );
+
+    // Unauthenticated requests cannot upload room images or edit accommodations
+    const tinyPngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    const unauthUploadRes = await jsonRequest(baseUrl, 'POST', '/api/admin/uploads/room-image', {
+      filename: 'unauth.png',
+      mimeType: 'image/png',
+      dataBase64: tinyPngBase64
+    });
+    const unauthEditRes = await jsonRequest(baseUrl, 'PUT', `/api/admin/accommodations/${room3Id}`, {
+      description: 'Unauthorized attempt should fail cleanly'
+    });
+    assert(
+      unauthUploadRes.status === 401 && unauthEditRes.status === 401,
+      'Unauthenticated owner room upload and accommodation edits are rejected (HTTP 401)'
+    );
+
+    // Non-image spoofed payload fails magic-byte verification
+    const badMagicUploadRes = await jsonRequest(
+      baseUrl,
+      'POST',
+      '/api/admin/uploads/room-image',
+      {
+        filename: 'fake.png',
+        mimeType: 'image/png',
+        dataBase64: Buffer.from('not-a-real-png-binary-header-here').toString('base64')
+      },
+      { Authorization: `Bearer ${freshOwnerToken}` }
+    );
+    assert(
+      badMagicUploadRes.status === 400 &&
+        String(badMagicUploadRes.body.message || '').includes('magic') === false &&
+        String(badMagicUploadRes.body.message || '').includes('signature'),
+      'Spoofed non-image upload fails server-side magic byte check (HTTP 400)'
+    );
+
+    // Authenticated owner uploads persistent PNG -> served at /api/accommodations/media/:id + saved on Room 3
+    const validUploadRes = await jsonRequest(
+      baseUrl,
+      'POST',
+      '/api/admin/uploads/room-image',
+      {
+        filename: 'room3-custom-cover.png',
+        mimeType: 'image/png',
+        dataBase64: tinyPngBase64
+      },
+      { Authorization: `Bearer ${freshOwnerToken}` }
+    );
+    const uploadedImageUrl = String((validUploadRes.body.data as Record<string, unknown> | undefined)?.url || '');
+    assert(
+      validUploadRes.status === 201 && uploadedImageUrl.startsWith('/api/accommodations/media/'),
+      'Authenticated owner upload stores persistent MediaAsset and returns canonical media URL'
+    );
+
+    const mediaFetchRes = await binaryRequest(baseUrl, uploadedImageUrl);
+    assert(
+      mediaFetchRes.status === 200 &&
+        (mediaFetchRes.headers.get('content-type') || '').includes('image/png') &&
+        (mediaFetchRes.headers.get('x-content-type-options') || '').toLowerCase() === 'nosniff' &&
+        mediaFetchRes.buffer.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])),
+      'Public media endpoint serves persisted PNG bytes with strict MIME and nosniff headers'
+    );
+
+    const updatedDescription = 'Cozy newly verified ground-floor sanctuary suite for pilgrims.';
+    const updatedAmenities = ['Air Conditioning', 'Attached Bath', 'Geyser'];
+    const updateRoom3Res = await jsonRequest(
+      baseUrl,
+      'PUT',
+      `/api/admin/accommodations/${room3Id}`,
+      {
+        description: updatedDescription,
+        amenities: updatedAmenities,
+        coverImage: uploadedImageUrl,
+        images: [uploadedImageUrl]
+      },
+      { Authorization: `Bearer ${freshOwnerToken}` }
+    );
+    assert(updateRoom3Res.status === 200 && updateRoom3Res.body.success === true, 'Owner room edit PUT succeeds');
+
+    const publicListRes = await jsonRequest(baseUrl, 'GET', '/api/accommodations');
+    const publicRoom3 = ((publicListRes.body.data as Array<Record<string, unknown>>) || []).find(
+      (item) => item.slug === 'room-3'
+    );
+    assert(
+      publicListRes.status === 200 &&
+        publicRoom3?.description === updatedDescription &&
+        publicRoom3?.coverImage === uploadedImageUrl &&
+        Array.isArray(publicRoom3?.images) &&
+        (publicRoom3.images as string[]).includes(uploadedImageUrl),
+      'Public /api/accommodations returns persisted owner description, amenities, coverImage, and gallery'
+    );
+
+    // Owner forgot-password -> generic non-enumerating response -> EmailService token delivery -> single-use reset
+    let capturedResetUrl = '';
+    EmailService.setTestObserver((msg) => {
+      if (msg.kind === 'PASSWORD_RESET' && msg.actionUrl) {
+        capturedResetUrl = msg.actionUrl;
+      }
+    });
+    const forgotRealRes = await jsonRequest(
+      baseUrl,
+      'POST',
+      '/api/admin/forgot-password',
+      { email: 'staging-reset@vadapallitemple.example' },
+      { 'X-Forwarded-For': '198.51.100.77' }
+    );
+    const forgotUnknownRes = await jsonRequest(
+      baseUrl,
+      'POST',
+      '/api/admin/forgot-password',
+      { email: 'does-not-exist@vadapallitemple.example' },
+      { 'X-Forwarded-For': '198.51.100.77' }
+    );
+    assert(
+      forgotRealRes.status === 200 &&
+        forgotUnknownRes.status === 200 &&
+        forgotRealRes.body.message === forgotUnknownRes.body.message,
+      'POST /api/admin/forgot-password returns identical generic response regardless of email existence'
+    );
+
+    const parsedResetToken = new URL(capturedResetUrl).searchParams.get('token') || '';
+    assert(Boolean(parsedResetToken), 'Password reset email delivers reset URL containing single-use token');
+
+    const ephemeralResetPw = `Ephemeral_${crypto.randomBytes(6).toString('hex')}!9`;
+    const completeResetRes = await jsonRequest(
+      baseUrl,
+      'POST',
+      '/api/admin/reset-password',
+      {
+        token: parsedResetToken,
+        newPassword: ephemeralResetPw
+      },
+      { 'X-Forwarded-For': '198.51.100.77' }
+    );
+    assert(completeResetRes.status === 200 && completeResetRes.body.success === true, 'Reset link completes password update');
+
+    const reuseResetRes = await jsonRequest(
+      baseUrl,
+      'POST',
+      '/api/admin/reset-password',
+      {
+        token: parsedResetToken,
+        newPassword: `${ephemeralResetPw}_retry`
+      },
+      { 'X-Forwarded-For': '198.51.100.78' }
+    );
+    assert(reuseResetRes.status === 400, 'Used password reset token is rejected on replay (HTTP 400)');
+
+    const postResetLoginRes = await jsonRequest(
+      baseUrl,
+      'POST',
+      '/api/admin/login',
+      {
+        username: 'staging-reset@vadapallitemple.example',
+        password: ephemeralResetPw
+      },
+      { 'X-Forwarded-For': '198.51.100.78' }
+    );
+    assert(
+      postResetLoginRes.status === 200 && Boolean(postResetLoginRes.body.token),
+      'Owner can sign in using owner email alias and newly reset password'
+    );
+
+    // Owner username migration ("owner" -> "vishnusara") reuses record cleanly with zero duplicates
+    await Owner.updateOne({ _id: legacyOwner._id }, { $set: { username: 'owner' } });
+    const countBeforeUsernameSync = await Owner.countDocuments();
+    const renamedSync = await syncLegacyOwnerAndContacts(DEFAULT_OWNER_EMAIL, 'VishnuSara');
+    const resolvedRenamed = await resolveTargetOwnerRecord({
+      targetUsername: 'VishnuSara',
+      targetEmail: DEFAULT_OWNER_EMAIL
+    });
+    const countAfterUsernameSync = await Owner.countDocuments();
+    assert(
+      renamedSync.ownerUsernameUpdated === true &&
+        resolvedRenamed?._id.toString() === legacyOwner._id.toString() &&
+        resolvedRenamed?.username === 'vishnusara' &&
+        resolvedRenamed?.email === 'vishnuketa999@gmail.com' &&
+        resolvedRenamed?.role === 'OWNER' &&
+        resolvedRenamed?.passwordHash === stagingHash &&
+        countAfterUsernameSync === countBeforeUsernameSync,
+      'Renaming ADMIN_USERNAME to VishnuSara reuses existing owner record without creating duplicates or losing role'
+    );
+
+    // Verify root and workspace vercel.json rewrites include /reset-password & preserve /book, /rooms, /status
+    for (const vjPath of [
+      path.resolve(__dirname, '../../../vercel.json'),
+      path.resolve(__dirname, '../../../apps/web/vercel.json')
+    ]) {
+      const cfg = JSON.parse(fs.readFileSync(vjPath, 'utf-8')) as {
+        rewrites?: Array<{ source: string; destination: string }>;
+      };
+      const sources = new Set((cfg.rewrites || []).map((r) => `${r.source}->${r.destination}`));
+      assert(
+        sources.has('/reset-password->/') &&
+          sources.has('/reset-password/:path*->/') &&
+          sources.has('/verify-email->/') &&
+          sources.has('/book->/') &&
+          sources.has('/rooms/:path*->/') &&
+          sources.has('/status->/'),
+        `${path.relative(path.resolve(__dirname, '../../..'), vjPath)} includes scoped /reset-password and core booking rewrites`
+      );
+    }
+
+    // Rate limiting check on QR verification endpoint (30 req / 5 min) — run after functional checks
     let hitRateLimit = false;
     for (let i = 0; i < 32; i++) {
       const r = await jsonRequest(baseUrl, 'GET', '/api/bookings/verify/ratelimit_probe_token_00000');
@@ -1130,6 +1444,7 @@ async function runTests() {
     }
     assert(hitRateLimit, 'QR verification endpoint enforces rate limiting (HTTP 429)');
   } finally {
+    EmailService.setTestObserver(null);
     RazorpayService.setMockHandler(null);
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await mongoose.disconnect();

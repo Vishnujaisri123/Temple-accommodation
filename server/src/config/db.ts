@@ -1,6 +1,5 @@
 import mongoose, { ConnectOptions } from 'mongoose';
 import dotenv from 'dotenv';
-import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { securityLogger } from '../utils/securityLogger';
 
 dotenv.config();
@@ -55,6 +54,11 @@ export const connectDB = async () => {
     }
 
     console.log('Starting an in-memory MongoDB Replica Set for local development...');
+    // Lazy-load dev/test-only memory server so production builds never require it at compile time or runtime
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { MongoMemoryReplSet } = require('mongodb-memory-server') as {
+      MongoMemoryReplSet: { create: (opts?: Record<string, unknown>) => Promise<{ getUri: () => string }> };
+    };
     const replSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     mongoUri = replSet.getUri();
 

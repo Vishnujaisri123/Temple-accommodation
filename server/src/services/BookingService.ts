@@ -66,6 +66,97 @@ const isTransientTransactionError = (err: any): boolean => {
 
 export class BookingService {
   /**
+   * Authoritative server-side stay price quote calculator (12h darshan slots + GST).
+   * Resolves accommodation by ObjectId or canonical slug without ever silently switching rooms.
+   */
+  static async calculateStayQuote(params: {
+    accommodationIdOrSlug: string;
+    checkIn: string;
+    checkOut: string;
+    bedIds?: string[];
+  }): Promise<{
+    accommodationId: string;
+    accommodationName: string;
+    slug: string;
+    type: 'PRIVATE_ROOM' | 'HALL';
+    unitRatePer12h: number;
+    numberOfSlots: number;
+    durationHours: number;
+    baseAmount: number;
+    gstEnabled: boolean;
+    gstRate: number;
+    gstAmount: number;
+    totalAmount: number;
+    expectedAmountPaise: number;
+    currency: string;
+  }> {
+    const checkInDate = new Date(params.checkIn);
+    const checkOutDate = new Date(params.checkOut);
+    if (isNaN(checkInDate.getTime()) || isNaN(checkOutDate.getTime())) {
+      throw new Error('Invalid check-in or check-out date.');
+    }
+    const diffMs = checkOutDate.getTime() - checkInDate.getTime();
+    if (diffMs <= 0) {
+      throw new Error('Check-out must be after check-in.');
+    }
+    const durationHours = Math.round(diffMs / (1000 * 60 * 60));
+    const numberOfSlots = Math.ceil(diffMs / (1000 * 60 * 60 * 12));
+
+    const key = (params.accommodationIdOrSlug || '').trim();
+    const isHexId = /^[0-9a-fA-F]{24}$/.test(key);
+    const acc = isHexId
+      ? await Accommodation.findOne({ _id: key, active: true })
+      : await Accommodation.findOne({ slug: key.toLowerCase(), active: true });
+
+    if (!acc) {
+      throw new Error('Requested accommodation is unavailable or not found.');
+    }
+
+    let baseAmount = 0;
+    if (acc.type === 'PRIVATE_ROOM') {
+      baseAmount = acc.pricePerDay * numberOfSlots;
+    } else {
+      const requestedBedIds = Array.from(new Set(params.bedIds || []));
+      if (requestedBedIds.length > 0) {
+        const beds = await Bed.find({
+          _id: { $in: requestedBedIds },
+          accommodationId: acc._id,
+          active: true
+        });
+        if (beds.length !== requestedBedIds.length) {
+          throw new Error('Some selected hall beds are invalid or inactive.');
+        }
+        baseAmount = beds.reduce((sum, b) => sum + b.pricePerDay, 0) * numberOfSlots;
+      } else {
+        baseAmount = acc.pricePerDay * numberOfSlots;
+      }
+    }
+
+    const settings = await Settings.findOne().lean();
+    const isGstEnabled = settings ? settings.gstEnabled !== false : true;
+    const gstRate = settings?.gstPercent && settings.gstPercent > 0 ? settings.gstPercent : 12;
+    const gstAmount = isGstEnabled ? Math.round(((baseAmount * gstRate) / 100) * 100) / 100 : 0;
+    const totalAmount = Math.round((baseAmount + gstAmount) * 100) / 100;
+
+    return {
+      accommodationId: acc._id.toString(),
+      accommodationName: acc.name,
+      slug: acc.slug || (acc.type === 'HALL' ? 'hall' : /room\s*3|mini/i.test(acc.name) ? 'room-3' : /room\s*2/i.test(acc.name) ? 'room-2' : 'room-1'),
+      type: acc.type,
+      unitRatePer12h: acc.pricePerDay,
+      numberOfSlots,
+      durationHours,
+      baseAmount,
+      gstEnabled: isGstEnabled,
+      gstRate: isGstEnabled ? gstRate : 0,
+      gstAmount,
+      totalAmount,
+      expectedAmountPaise: Math.round(totalAmount * 100),
+      currency: 'INR'
+    };
+  }
+
+  /**
    * Creates a temporary 15-minute inventory hold inside an atomic MongoDB transaction.
    * Acquires a document write-lock ($inc: { lockVersion: 1 }) on the target Accommodation
    * (and Bed documents for Hall bookings) so concurrent transactions targeting the same

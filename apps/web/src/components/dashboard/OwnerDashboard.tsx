@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/authContextStore';
 import OwnerMfaPanel from './OwnerMfaPanel';
 import { downloadBookingPdf } from '../../utils/bookingPdf';
+import { API_BASE, resolveMediaUrl } from '../../utils/api';
+import { mergeLiveAccommodations, type AccommodationItem } from '../../data/accommodations';
 
 interface BookingRecord {
   _id: string;
@@ -94,13 +96,7 @@ interface DashboardMetrics {
 }
 
 interface InventoryData {
-  accommodations: Array<{
-    _id: string;
-    name: string;
-    type: string;
-    pricePerDay: number;
-    active: boolean;
-  }>;
+  accommodations: AccommodationItem[];
   beds: Array<{
     _id: string;
     bedNumber: number;
@@ -166,7 +162,57 @@ const getBookingRoomDetails = (b: BookingRecord | null | undefined): { roomLabel
   };
 };
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const fileToValidatedImagePayload = async (
+  file: File
+): Promise<{ filename: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; dataBase64: string }> => {
+  const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+  const readAsDataUrl = (blob: Blob) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read selected image file.'));
+      reader.readAsDataURL(blob);
+    });
+
+  // If image is small enough and already an approved MIME, upload raw bytes directly
+  if (allowedMimes.has(file.type) && file.size <= 1.8 * 1024 * 1024) {
+    const dataUrl = await readAsDataUrl(file);
+    const commaIdx = dataUrl.indexOf(',');
+    return {
+      filename: file.name || 'room-photo.webp',
+      mimeType: file.type as 'image/jpeg' | 'image/png' | 'image/webp',
+      dataBase64: commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl
+    };
+  }
+
+  // Otherwise resize smoothly on canvas to fit persistent storage limits crisp at 1400px max width
+  const dataUrl = await readAsDataUrl(file);
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Selected file could not be decoded as an image.'));
+    el.src = dataUrl;
+  });
+
+  const maxW = 1400;
+  const scale = img.width > maxW ? maxW / img.width : 1;
+  const targetW = Math.max(1, Math.round(img.width * scale));
+  const targetH = Math.max(1, Math.round(img.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unavailable for image compression.');
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+
+  const webpDataUrl = canvas.toDataURL('image/webp', 0.86);
+  const commaIdx = webpDataUrl.indexOf(',');
+  return {
+    filename: `${(file.name || 'room').replace(/\.[^.]+$/, '')}.webp`,
+    mimeType: 'image/webp',
+    dataBase64: commaIdx >= 0 ? webpDataUrl.slice(commaIdx + 1) : webpDataUrl
+  };
+};
 
 const OwnerDashboard: React.FC = () => {
   const { token, owner, logout, setIsDashboardActive, resendVerification } = useAuth();
@@ -211,6 +257,18 @@ const OwnerDashboard: React.FC = () => {
   const [passwordStatusMsg, setPasswordStatusMsg] = useState('');
   const [passwordStatusErr, setPasswordStatusErr] = useState('');
 
+  // Room & Photo Editor state
+  const [editingRoomId, setEditingRoomId] = useState<string | null>(null);
+  const [editDescription, setEditDescription] = useState('');
+  const [editAmenities, setEditAmenities] = useState<string[]>([]);
+  const [newAmenityInput, setNewAmenityInput] = useState('');
+  const [editCoverImage, setEditCoverImage] = useState('');
+  const [editImages, setEditImages] = useState<string[]>([]);
+  const [roomSaving, setRoomSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [roomEditorMsg, setRoomEditorMsg] = useState('');
+  const [roomEditorErr, setRoomEditorErr] = useState('');
+
   const authHeaders = useCallback(
     (): Record<string, string> => ({
       'Content-Type': 'application/json',
@@ -240,7 +298,14 @@ const OwnerDashboard: React.FC = () => {
 
       if (metricsData.success) setMetrics(metricsData.data);
       if (bookingsData.success) setBookings(bookingsData.data);
-      if (invData.success) setInventory(invData.data);
+      if (invData.success && invData.data) {
+        setInventory({
+          ...invData.data,
+          accommodations: mergeLiveAccommodations(
+            (invData.data.accommodations || []) as AccommodationItem[]
+          )
+        });
+      }
       if (settingsData.success) setSettings(settingsData.data);
     } catch (err) {
       console.error('Failed to load dashboard data:', err);
@@ -386,6 +451,106 @@ const OwnerDashboard: React.FC = () => {
       }
     } catch {
       alert('Error toggling inventory status.');
+    }
+  };
+
+  const openRoomEditor = (acc: AccommodationItem) => {
+    setEditingRoomId(acc._id);
+    setEditDescription(acc.description || '');
+    setEditAmenities(Array.isArray(acc.amenities) ? [...acc.amenities] : []);
+    setNewAmenityInput('');
+    const currentGallery = Array.from(
+      new Set([...(acc.coverImage ? [acc.coverImage] : []), ...(acc.images || [])].filter(Boolean))
+    );
+    setEditImages(currentGallery);
+    setEditCoverImage(acc.coverImage || currentGallery[0] || '');
+    setRoomEditorMsg('');
+    setRoomEditorErr('');
+  };
+
+  const uploadSingleRoomPhoto = async (file: File): Promise<string> => {
+    const payload = await fileToValidatedImagePayload(file);
+    const res = await fetch(`${API_BASE}/admin/uploads/room-image`, {
+      method: 'POST',
+      headers: authHeaders(),
+      credentials: 'include',
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success || !data.data?.url) {
+      throw new Error(data.message || 'Image upload failed.');
+    }
+    return String(data.data.url);
+  };
+
+  const handleAddRoomPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingPhoto(true);
+    setRoomEditorErr('');
+    setRoomEditorMsg('');
+    try {
+      const url = await uploadSingleRoomPhoto(file);
+      setEditImages((prev) => Array.from(new Set([...prev, url])));
+      if (!editCoverImage) setEditCoverImage(url);
+      setRoomEditorMsg('Photo uploaded. Click "Save Room Details & Photos" to publish changes.');
+    } catch (err: unknown) {
+      setRoomEditorErr(err instanceof Error ? err.message : 'Unable to upload photo.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleReplaceRoomPhoto = async (targetIdx: number, file: File | undefined) => {
+    if (!file) return;
+    setUploadingPhoto(true);
+    setRoomEditorErr('');
+    setRoomEditorMsg('');
+    try {
+      const oldUrl = editImages[targetIdx];
+      const newUrl = await uploadSingleRoomPhoto(file);
+      setEditImages((prev) => prev.map((item, idx) => (idx === targetIdx ? newUrl : item)));
+      if (editCoverImage === oldUrl || !editCoverImage) {
+        setEditCoverImage(newUrl);
+      }
+      setRoomEditorMsg('Photo replaced. Click "Save Room Details & Photos" to publish changes.');
+    } catch (err: unknown) {
+      setRoomEditorErr(err instanceof Error ? err.message : 'Unable to replace photo.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleSaveRoomEditor = async (accId: string) => {
+    setRoomSaving(true);
+    setRoomEditorErr('');
+    setRoomEditorMsg('');
+    try {
+      const finalCover = editCoverImage || editImages[0] || '';
+      const finalImages = Array.from(
+        new Set([...(finalCover ? [finalCover] : []), ...editImages].filter(Boolean))
+      );
+
+      const res = await fetch(`${API_BASE}/admin/accommodations/${accId}`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        credentials: 'include',
+        body: JSON.stringify({
+          description: editDescription.trim(),
+          amenities: editAmenities.map((a) => a.trim()).filter(Boolean),
+          coverImage: finalCover,
+          images: finalImages
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to save room details and photos.');
+      }
+      setRoomEditorMsg(data.message || 'Room details and photos updated live.');
+      await fetchDashboardData();
+    } catch (err: unknown) {
+      setRoomEditorErr(err instanceof Error ? err.message : 'Unable to save room details.');
+    } finally {
+      setRoomSaving(false);
     }
   };
 
@@ -1573,6 +1738,292 @@ const OwnerDashboard: React.FC = () => {
                         <p style={{ margin: 0, fontSize: '0.82rem', color: '#166534' }}>
                           No active occupant right now. Room is free and bookable by devotees.
                         </p>
+                      )}
+                    </div>
+
+                    {/* Owner Room Description, Amenities & Photo Editor */}
+                    <div style={{ marginBottom: '0.85rem' }}>
+                      <button
+                        type="button"
+                        data-testid={`edit-room-btn-${acc.slug || acc._id}`}
+                        onClick={() =>
+                          editingRoomId === acc._id ? setEditingRoomId(null) : openRoomEditor(acc)
+                        }
+                        className="btn"
+                        style={{
+                          width: '100%',
+                          padding: '0.5rem 0.85rem',
+                          fontSize: '0.84rem',
+                          fontWeight: 600,
+                          backgroundColor: '#F7F4ED',
+                          color: 'var(--color-primary)',
+                          border: '1px solid var(--border-color)'
+                        }}
+                      >
+                        {editingRoomId === acc._id
+                          ? '▲ Close Details & Photo Editor'
+                          : '✏️ Edit Details, Amenities & Photos'}
+                      </button>
+
+                      {editingRoomId === acc._id && (
+                        <div
+                          data-testid={`room-editor-${acc.slug || acc._id}`}
+                          style={{
+                            marginTop: '0.75rem',
+                            padding: '1rem',
+                            backgroundColor: '#FAF8F5',
+                            border: '1px solid var(--border-color)',
+                            borderRadius: '8px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '0.85rem'
+                          }}
+                        >
+                          {roomEditorErr && (
+                            <div
+                              role="alert"
+                              style={{
+                                padding: '0.55rem 0.75rem',
+                                backgroundColor: '#FEF2F2',
+                                border: '1px solid #FECACA',
+                                color: '#991B1B',
+                                borderRadius: '4px',
+                                fontSize: '0.8rem'
+                              }}
+                            >
+                              {roomEditorErr}
+                            </div>
+                          )}
+                          {roomEditorMsg && (
+                            <div
+                              role="status"
+                              style={{
+                                padding: '0.55rem 0.75rem',
+                                backgroundColor: '#F0FDF4',
+                                border: '1px solid #BBF7D0',
+                                color: '#166534',
+                                borderRadius: '4px',
+                                fontSize: '0.8rem'
+                              }}
+                            >
+                              {roomEditorMsg}
+                            </div>
+                          )}
+
+                          <div>
+                            <label
+                              htmlFor={`edit-desc-${acc._id}`}
+                              style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '0.3rem', color: 'var(--color-primary)' }}
+                            >
+                              Room Description
+                            </label>
+                            <textarea
+                              id={`edit-desc-${acc._id}`}
+                              rows={3}
+                              className="input-field"
+                              value={editDescription}
+                              onChange={(e) => setEditDescription(e.target.value)}
+                              style={{ width: '100%', fontSize: '0.84rem', padding: '0.5rem' }}
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor={`edit-amenity-${acc._id}`}
+                              style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '0.3rem', color: 'var(--color-primary)' }}
+                            >
+                              Amenities
+                            </label>
+                            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.45rem' }}>
+                              {editAmenities.map((item, idx) => (
+                                <span
+                                  key={`${item}-${idx}`}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.35rem',
+                                    padding: '0.2rem 0.55rem',
+                                    backgroundColor: '#FFFFFF',
+                                    border: '1px solid var(--border-color)',
+                                    borderRadius: '4px',
+                                    fontSize: '0.76rem'
+                                  }}
+                                >
+                                  {item}
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove ${item}`}
+                                    onClick={() =>
+                                      setEditAmenities((prev) => prev.filter((_, i) => i !== idx))
+                                    }
+                                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#991B1B', padding: 0, fontWeight: 700 }}
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                            <div style={{ display: 'flex', gap: '0.45rem' }}>
+                              <input
+                                id={`edit-amenity-${acc._id}`}
+                                type="text"
+                                className="input-field"
+                                placeholder="Add amenity (e.g. Hot Water Geyser)"
+                                value={newAmenityInput}
+                                onChange={(e) => setNewAmenityInput(e.target.value)}
+                                style={{ flex: 1, fontSize: '0.82rem', padding: '0.42rem 0.6rem' }}
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => {
+                                  const clean = newAmenityInput.trim();
+                                  if (clean && !editAmenities.includes(clean)) {
+                                    setEditAmenities((prev) => [...prev, clean]);
+                                    setNewAmenityInput('');
+                                  }
+                                }}
+                                style={{ padding: '0.42rem 0.75rem', fontSize: '0.78rem' }}
+                              >
+                                Add
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                              <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--color-primary)' }}>
+                                Cover &amp; Gallery Photos ({editImages.length})
+                              </span>
+                              <label
+                                style={{
+                                  padding: '0.3rem 0.65rem',
+                                  fontSize: '0.75rem',
+                                  fontWeight: 700,
+                                  backgroundColor: '#161310',
+                                  color: '#E2B857',
+                                  borderRadius: '4px',
+                                  cursor: uploadingPhoto ? 'wait' : 'pointer'
+                                }}
+                              >
+                                {uploadingPhoto ? 'Uploading...' : '+ Upload Photo'}
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  disabled={uploadingPhoto}
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    void handleAddRoomPhoto(file);
+                                  }}
+                                  style={{ display: 'none' }}
+                                />
+                              </label>
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '0.6rem' }}>
+                              {editImages.map((imgUrl, idx) => {
+                                const isCover = (editCoverImage || editImages[0]) === imgUrl;
+                                return (
+                                  <div
+                                    key={`${imgUrl}-${idx}`}
+                                    style={{
+                                      border: isCover ? '2px solid #C59B43' : '1px solid #CBD5E1',
+                                      borderRadius: '6px',
+                                      overflow: 'hidden',
+                                      backgroundColor: '#FFFFFF',
+                                      padding: '0.35rem',
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      gap: '0.35rem'
+                                    }}
+                                  >
+                                    <img
+                                      src={resolveMediaUrl(imgUrl)}
+                                      alt={`${acc.name} photo ${idx + 1}`}
+                                      style={{ width: '100%', aspectRatio: '16 / 10', objectFit: 'cover', borderRadius: '4px', display: 'block' }}
+                                    />
+                                    <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditCoverImage(imgUrl)}
+                                        style={{
+                                          flex: 1,
+                                          padding: '0.2rem 0.35rem',
+                                          fontSize: '0.68rem',
+                                          fontWeight: 700,
+                                          borderRadius: '4px',
+                                          border: 'none',
+                                          cursor: 'pointer',
+                                          backgroundColor: isCover ? '#161310' : '#E2E8F0',
+                                          color: isCover ? '#E2B857' : '#334155'
+                                        }}
+                                      >
+                                        {isCover ? '★ Cover' : 'Set Cover'}
+                                      </button>
+                                      <label
+                                        style={{
+                                          padding: '0.2rem 0.35rem',
+                                          fontSize: '0.68rem',
+                                          fontWeight: 600,
+                                          borderRadius: '4px',
+                                          backgroundColor: '#F1F5F9',
+                                          color: '#334155',
+                                          cursor: 'pointer'
+                                        }}
+                                      >
+                                        Replace
+                                        <input
+                                          type="file"
+                                          accept="image/jpeg,image/png,image/webp"
+                                          disabled={uploadingPhoto}
+                                          onChange={(e) => {
+                                            const file = e.target.files?.[0];
+                                            e.target.value = '';
+                                            void handleReplaceRoomPhoto(idx, file);
+                                          }}
+                                          style={{ display: 'none' }}
+                                        />
+                                      </label>
+                                      {editImages.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const remaining = editImages.filter((_, i) => i !== idx);
+                                            setEditImages(remaining);
+                                            if (isCover) setEditCoverImage(remaining[0] || '');
+                                          }}
+                                          style={{
+                                            padding: '0.2rem 0.35rem',
+                                            fontSize: '0.68rem',
+                                            fontWeight: 600,
+                                            borderRadius: '4px',
+                                            border: 'none',
+                                            backgroundColor: '#FEE2E2',
+                                            color: '#991B1B',
+                                            cursor: 'pointer'
+                                          }}
+                                        >
+                                          Remove
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={roomSaving || uploadingPhoto}
+                            onClick={() => void handleSaveRoomEditor(acc._id)}
+                            className="btn btn-primary"
+                            style={{ width: '100%', padding: '0.6rem', fontSize: '0.84rem' }}
+                          >
+                            {roomSaving ? 'Saving Room Details & Photos...' : 'Save Room Details & Photos'}
+                          </button>
+                        </div>
                       )}
                     </div>
 

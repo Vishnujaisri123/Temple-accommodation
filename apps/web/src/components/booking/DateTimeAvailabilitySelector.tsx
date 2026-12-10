@@ -475,7 +475,15 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
               }}
             >
               <div style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--color-primary)', marginBottom: '0.35rem' }}>
-                Private Rooms (Room 1, Room 2 &amp; Room 3 Mini)
+                {(() => {
+                  const privateNames = (availability.accommodations || [])
+                    .filter((a) => a.type === 'PRIVATE_ROOM')
+                    .map((a) => a.name);
+                  if (privateNames.length > 0) {
+                    return `Private Rooms (${privateNames.join(', ')})`;
+                  }
+                  return `Private Rooms (${availability.privateRooms.total} active)`;
+                })()}
               </div>
               <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.5 }}>
                 <div>Total: {availability.privateRooms.total} rooms</div>

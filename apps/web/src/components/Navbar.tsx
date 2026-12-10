@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/authContextStore';
 import OwnerLoginModal from './OwnerLoginModal';
 import {
@@ -13,18 +13,20 @@ interface NavbarProps {
 }
 
 const Navbar: React.FC<NavbarProps> = () => {
+  const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isLoginModalOpen, setIsLoginModalOpen] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    const p = window.location.pathname.toLowerCase();
-    const s = new URLSearchParams(window.location.search);
-    return (
-      p.startsWith('/reset-password') ||
-      p.startsWith('/verify-email') ||
-      Boolean(s.get('resetToken') || s.get('verifyToken'))
-    );
-  });
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [dismissedAuthUrlKey, setDismissedAuthUrlKey] = useState<string | null>(null);
   const { isAuthenticated, isDashboardActive, setIsDashboardActive, logout } = useAuth();
+
+  const authUrlKey = `${location.pathname.toLowerCase()}${location.search}`;
+  const searchParams = new URLSearchParams(location.search);
+  const hasAuthRouteOrToken =
+    location.pathname.toLowerCase().startsWith('/reset-password') ||
+    location.pathname.toLowerCase().startsWith('/verify-email') ||
+    Boolean(searchParams.get('resetToken') || searchParams.get('verifyToken'));
+  const effectiveLoginModalOpen =
+    isLoginModalOpen || (hasAuthRouteOrToken && dismissedAuthUrlKey !== authUrlKey);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -503,7 +505,16 @@ const Navbar: React.FC<NavbarProps> = () => {
       </header>
 
       {/* Owner Login Modal */}
-      <OwnerLoginModal isOpen={isLoginModalOpen} onClose={() => setIsLoginModalOpen(false)} />
+      <OwnerLoginModal
+        key={hasAuthRouteOrToken ? authUrlKey : 'owner-login-default'}
+        isOpen={effectiveLoginModalOpen}
+        onClose={() => {
+          setIsLoginModalOpen(false);
+          if (hasAuthRouteOrToken) {
+            setDismissedAuthUrlKey(authUrlKey);
+          }
+        }}
+      />
     </>
   );
 };

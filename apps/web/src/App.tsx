@@ -1,3 +1,4 @@
+import React, { useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/authContextStore';
@@ -15,6 +16,21 @@ import PaymentStatus from './pages/PaymentStatus';
 import VerifyReservation from './pages/VerifyReservation';
 import Contact from './pages/Contact';
 import OwnerDashboard from './components/dashboard/OwnerDashboard';
+
+const AdminRedirectHandler: React.FC<{
+  isAuthenticated: boolean;
+  setIsDashboardActive: (active: boolean) => void;
+}> = ({ isAuthenticated, setIsDashboardActive }) => {
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const timer = window.setTimeout(() => {
+      setIsDashboardActive(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [isAuthenticated, setIsDashboardActive]);
+
+  return <Navigate to="/" replace />;
+};
 
 const AppContent = () => {
   const { isAuthenticated, isDashboardActive, setIsDashboardActive } = useAuth();
@@ -56,18 +72,14 @@ const AppContent = () => {
             <Route path="/contact" element={<Contact />} />
             
             {/* Quick route to toggle owner dashboard if logged in */}
-            <Route 
-              path="/admin" 
+            <Route
+              path="/admin"
               element={
-                isAuthenticated ? (
-                  (() => {
-                    setIsDashboardActive(true);
-                    return <Navigate to="/" replace />;
-                  })()
-                ) : (
-                  <Navigate to="/" replace />
-                )
-              } 
+                <AdminRedirectHandler
+                  isAuthenticated={isAuthenticated}
+                  setIsDashboardActive={setIsDashboardActive}
+                />
+              }
             />
           </Routes>
         </ErrorBoundary>
