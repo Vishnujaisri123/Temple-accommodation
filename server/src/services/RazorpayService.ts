@@ -7,6 +7,7 @@ import { PaymentAuditLog } from '../models/PaymentAuditLog';
 import { WebhookEvent } from '../models/WebhookEvent';
 import { EmailService } from './emailService';
 import { securityLogger } from '../utils/securityLogger';
+import { resolveOwnerAlertEmail } from '../config/propertyContacts';
 
 export interface RazorpayConfig {
   keyId: string;
@@ -403,7 +404,7 @@ export class RazorpayService {
         }
       });
       await EmailService.sendSecurityAlert(
-        process.env.ADMIN_EMAIL || 'owner@vadapallitemple.com',
+        resolveOwnerAlertEmail(),
         'CRITICAL: Razorpay Payment Replay Blocked',
         `Payment ${paymentId} was presented for ${initialBooking.bookingId}, but already consumed by ${replayBooking.bookingId}.`
       );
@@ -437,7 +438,7 @@ export class RazorpayService {
         details: { provider: 'RAZORPAY', source, expectedCurrency }
       });
       await EmailService.sendSecurityAlert(
-        process.env.ADMIN_EMAIL || 'owner@vadapallitemple.com',
+        resolveOwnerAlertEmail(),
         `CRITICAL: Razorpay ${eventType === 'PAYMENT_CURRENCY_MISMATCH' ? 'Currency' : 'Amount'} Mismatch`,
         `Booking ${initialBooking.bookingId} expected ${expectedPaise} ${expectedCurrency}, got ${receivedPaise} ${receivedCurrency}.`
       );
@@ -593,7 +594,7 @@ export class RazorpayService {
           });
 
           await EmailService.sendSecurityAlert(
-            process.env.ADMIN_EMAIL || 'owner@vadapallitemple.com',
+            resolveOwnerAlertEmail(),
             'ACTION REQUIRED: Late Payment Entered Reconciliation',
             `Booking ${booking.bookingId} paid ₹${booking.totalAmount} after hold expiry, but unit was reassigned to ${conflictingBooking.bookingId}. Please reassign or refund.`
           );

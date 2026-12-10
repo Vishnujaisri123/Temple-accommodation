@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
   DateTimeAvailabilitySelector
 } from '../components/booking/DateTimeAvailabilitySelector';
@@ -14,11 +12,10 @@ import {
 } from '../utils/bookingFilters';
 import type { AccommodationPreference, BookingSearchFilters } from '../utils/bookingFilters';
 import { usePropertyInfo } from '../hooks/usePropertyInfo';
+import { getWhatsappUrl } from '../config/siteConfig';
 import { FALLBACK_HERO_IMAGE } from '../components/3d/templeAssets';
-
-if (typeof window !== 'undefined') {
-  gsap.registerPlugin(ScrollTrigger);
-}
+import { DEFAULT_ACCOMMODATIONS } from '../data/accommodations';
+import { TimedAccommodationCards } from '../components/rooms/TimedAccommodationCards';
 
 const CinematicTempleJourney = lazy(() => import('../components/3d/CinematicTempleJourney'));
 
@@ -107,63 +104,6 @@ const Home: React.FC = () => {
   useEffect(() => {
     const mountTimer = window.setTimeout(() => setIsClientMounted(true), 0);
     return () => window.clearTimeout(mountTimer);
-  }, []);
-
-  // GSAP Smooth ScrollTrigger Reveals for Below-the-Hero Sections
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
-        '#editorial-prologue',
-        { opacity: 0, y: 24 },
-        {
-          opacity: 1,
-          y: 0,
-          duration: 0.9,
-          ease: 'power2.out',
-          scrollTrigger: {
-            trigger: '#editorial-prologue',
-            start: 'top 88%',
-            toggleActions: 'play none none none'
-          }
-        }
-      );
-
-      gsap.fromTo(
-        '#date-selector',
-        { opacity: 0, y: 28 },
-        {
-          opacity: 1,
-          y: 0,
-          duration: 0.9,
-          ease: 'power2.out',
-          scrollTrigger: {
-            trigger: '#date-selector',
-            start: 'top 90%',
-            toggleActions: 'play none none none'
-          }
-        }
-      );
-
-      gsap.fromTo(
-        '#rooms .card',
-        { opacity: 0, y: 24 },
-        {
-          opacity: 1,
-          y: 0,
-          duration: 0.8,
-          stagger: 0.12,
-          ease: 'power2.out',
-          scrollTrigger: {
-            trigger: '#rooms',
-            start: 'top 85%',
-            toggleActions: 'play none none none'
-          }
-        }
-      );
-    });
-
-    return () => ctx.revert();
   }, []);
 
   const filterQueryString = useMemo(() => buildFilterQueryString(activeFilters), [activeFilters]);
@@ -264,13 +204,13 @@ const Home: React.FC = () => {
 
           <div>
             <div style={{ fontFamily: 'var(--font-serif)', fontSize: '2.2rem', color: 'var(--color-secondary)', fontWeight: 500, lineHeight: 1 }}>
-              2 Rooms • 5 Beds
+              3 Rooms • 5 Beds
             </div>
             <div style={{ fontSize: '0.78rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--text-main)', marginTop: '0.5rem', fontWeight: 500 }}>
               Verified Capacity
             </div>
             <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '0.35rem', lineHeight: 1.5 }}>
-              Intimate family-run property with Room 1, Room 2, and a 5-bed Devotee Community Hall.
+              Intimate family-run property with Room 1, Room 2, Room 3 (Mini), and a 5-bed Devotee Community Hall.
             </p>
           </div>
         </div>
@@ -293,7 +233,7 @@ const Home: React.FC = () => {
             backgroundColor: '#FFFFFF',
             border: '1px solid var(--border-color)',
             boxShadow: 'var(--shadow-sm)',
-            padding: '2.5rem'
+            padding: 'clamp(1.1rem, 3.4vw, 2.5rem)'
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
@@ -348,7 +288,7 @@ const Home: React.FC = () => {
                 style={{ padding: '0.45rem 0.85rem', fontSize: '0.85rem', width: 'auto' }}
               >
                 <option value="ALL">All Accommodations</option>
-                <option value="PRIVATE_ROOM">Private Suites (Room 1 &amp; 2)</option>
+                <option value="PRIVATE_ROOM">Private Rooms (Room 1, 2 &amp; 3 Mini)</option>
                 <option value="HALL">Devotee Community Hall (5 Beds)</option>
               </select>
             </div>
@@ -378,145 +318,28 @@ const Home: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. Authentic Accommodation Inventory Section */}
-      <section id="rooms" style={{ maxWidth: '1240px', margin: '0 auto', padding: '4rem 1.5rem 5rem 1.5rem' }}>
-        <div style={{ textAlign: 'center', marginBottom: '3.5rem' }}>
-          <span className="editorial-eyebrow">The Residences</span>
-          <h2 style={{ fontSize: 'clamp(2rem, 3.5vw, 2.75rem)', color: 'var(--color-primary)', marginTop: '0.35rem', fontWeight: 500 }}>
-            Sanctuary Accommodations
-          </h2>
-          <div className="luxury-divider">
-            <span>❖</span>
-          </div>
-          <p style={{ color: 'var(--text-muted)', maxWidth: '640px', margin: '0.5rem auto 0 auto', lineHeight: 1.7, fontWeight: 300 }}>
-            Curated Vadapalli rooms and clean individual community hall beds designed for devotional quiet, fresh linen, and family rest.
-          </p>
-        </div>
+      {/* 4. Authentic Accommodation Inventory Section (Full-Section Timed Room Photo Reveal) */}
+      <section id="rooms" style={{ width: '100%', padding: 0 }}>
+        <TimedAccommodationCards
+          accommodations={DEFAULT_ACCOMMODATIONS}
+          activeFilters={activeFilters}
+          variant="fullbleed"
+          showSectionHeader
+        />
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '2.5rem' }}>
-          {/* Card 1: Room 1 */}
-          <div className="card card-primary-accent" style={{ display: 'flex', flexDirection: 'column' }}>
-            <img
-              src="/hero-bg.jpg"
-              alt="Venkata Durga Rooms (VDR) Room 1 private suite interior near Sri Venkateswara Swamy Temple"
-              loading="lazy"
-              style={{ width: '100%', height: '200px', objectFit: 'cover', borderBottom: '1px solid var(--border-color)' }}
-            />
-            <div style={{ padding: '2rem 1.75rem', flex: 1, display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
-                <div>
-                  <span style={{ fontSize: '0.75rem', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--color-olive)' }}>
-                    Private Suite
-                  </span>
-                  <h3 style={{ fontSize: '1.45rem', margin: '0.2rem 0 0 0', color: 'var(--color-primary)' }}>
-                    Room 1
-                  </h3>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <span style={{ fontSize: '1.5rem', fontWeight: 600, color: 'var(--color-primary)', fontFamily: 'var(--font-serif)' }}>₹1,000</span>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', letterSpacing: '0.04em' }}>/ 12 hours</span>
-                </div>
-              </div>
-
-              <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.65, marginBottom: '1.5rem' }}>
-                Spacious private room with an attached western bathroom, clean linen, ample ventilation, and quiet private entry. Ideal for couples or small families visiting for darshan.
-              </p>
-
-              <div style={{ backgroundColor: 'var(--bg-sandstone-light)', padding: '1rem 1.25rem', borderRadius: 'var(--radius-sm)', marginBottom: '1.75rem', fontSize: '0.84rem', lineHeight: 1.6, flex: 1 }}>
-                <div style={{ margin: '0.3rem 0' }}><strong>Capacity:</strong> Max 2 Adults &amp; up to 2 Children (below 15)</div>
-                <div style={{ margin: '0.3rem 0' }}><strong>Bathroom:</strong> Attached private western bathroom with geyser</div>
-                <div style={{ margin: '0.3rem 0' }}><strong>Amenities:</strong> Power backup, ceiling fan, purified RO water</div>
-              </div>
-
-              <Link to={getCanonicalBookingPath('room-1', activeFilters)} className="btn btn-primary" style={{ width: '100%' }}>
-                Reserve Room 1
-              </Link>
-            </div>
-          </div>
-
-          {/* Card 2: Room 2 */}
-          <div className="card card-primary-accent" style={{ display: 'flex', flexDirection: 'column' }}>
-            <img
-              src="/venkateshwara_bg.png"
-              alt="Venkata Durga Rooms (VDR) Room 2 quiet pilgrimage suite steps from the temple"
-              loading="lazy"
-              style={{ width: '100%', height: '200px', objectFit: 'cover', borderBottom: '1px solid var(--border-color)' }}
-            />
-            <div style={{ padding: '2rem 1.75rem', flex: 1, display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
-                <div>
-                  <span style={{ fontSize: '0.75rem', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--color-olive)' }}>
-                    Private Suite
-                  </span>
-                  <h3 style={{ fontSize: '1.45rem', margin: '0.2rem 0 0 0', color: 'var(--color-primary)' }}>
-                    Room 2
-                  </h3>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <span style={{ fontSize: '1.5rem', fontWeight: 600, color: 'var(--color-primary)', fontFamily: 'var(--font-serif)' }}>₹1,000</span>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', letterSpacing: '0.04em' }}>/ 12 hours</span>
-                </div>
-              </div>
-
-              <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.65, marginBottom: '1.5rem' }}>
-                Peaceful private suite featuring an attached western bathroom, fresh bedding, and calm ambience for complete family privacy and rest between darshan slots.
-              </p>
-
-              <div style={{ backgroundColor: 'var(--bg-sandstone-light)', padding: '1rem 1.25rem', borderRadius: 'var(--radius-sm)', marginBottom: '1.75rem', fontSize: '0.84rem', lineHeight: 1.6, flex: 1 }}>
-                <div style={{ margin: '0.3rem 0' }}><strong>Capacity:</strong> Max 2 Adults &amp; up to 2 Children (below 15)</div>
-                <div style={{ margin: '0.3rem 0' }}><strong>Bathroom:</strong> Attached private western bathroom with geyser</div>
-                <div style={{ margin: '0.3rem 0' }}><strong>Amenities:</strong> Power backup, ceiling fan, clean towels &amp; sheets</div>
-              </div>
-
-              <Link to={getCanonicalBookingPath('room-2', activeFilters)} className="btn btn-primary" style={{ width: '100%' }}>
-                Reserve Room 2
-              </Link>
-            </div>
-          </div>
-
-          {/* Card 3: Devotee Hall (5 Individual Beds) */}
-          <div className="card card-gold-accent" style={{ display: 'flex', flexDirection: 'column' }}>
-            <img
-              src="/hero-bg.jpg"
-              alt="Devotee Community Hall 5 single beds in Vadapalli"
-              loading="lazy"
-              style={{ width: '100%', height: '200px', objectFit: 'cover', borderBottom: '1px solid var(--border-color)' }}
-            />
-            <div style={{ padding: '2rem 1.75rem', flex: 1, display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
-                <div>
-                  <span style={{ fontSize: '0.75rem', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--color-secondary)' }}>
-                    Community Lodging
-                  </span>
-                  <h3 style={{ fontSize: '1.45rem', margin: '0.2rem 0 0 0', color: 'var(--color-primary)' }}>
-                    Devotee Community Hall
-                  </h3>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <span style={{ fontSize: '1.5rem', fontWeight: 600, color: 'var(--color-secondary)', fontFamily: 'var(--font-serif)' }}>₹300</span>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', letterSpacing: '0.04em' }}>per bed / 12 hours</span>
-                </div>
-              </div>
-
-              <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.65, marginBottom: '1.5rem' }}>
-                Clean, airy community hall offering 5 independently bookable single cots with comfortable mattresses. Ideal for solo pilgrims, seva volunteers, or small groups.
-              </p>
-
-              <div style={{ backgroundColor: 'var(--bg-sandstone-light)', padding: '1rem 1.25rem', borderRadius: 'var(--radius-sm)', marginBottom: '1.75rem', fontSize: '0.84rem', lineHeight: 1.6, flex: 1 }}>
-                <div style={{ margin: '0.3rem 0' }}><strong>Beds:</strong> 5 Single cots (Bed #1 to #5) bookable individually</div>
-                <div style={{ margin: '0.3rem 0' }}><strong>Bathroom:</strong> Clean shared bathroom facility</div>
-                <div style={{ margin: '0.3rem 0' }}><strong>Amenities:</strong> Personal charging points, ceiling fans, RO water</div>
-              </div>
-
-              <Link to={getCanonicalBookingPath('hall', activeFilters)} className="btn btn-gold" style={{ width: '100%' }}>
-                Select Hall Beds
-              </Link>
-            </div>
-          </div>
-        </div>
-
-        <div style={{ marginTop: '2rem', textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-          <em>Verified Property Capacity: Venkata Durga Rooms (VDR) offers Room 1, Room 2, and the 5-Bed Devotee Community Hall only.</em>
+        <div
+          style={{
+            maxWidth: '1240px',
+            margin: '0 auto',
+            padding: '1.25rem 1.5rem 3rem 1.5rem',
+            textAlign: 'center',
+            fontSize: '0.82rem',
+            color: 'var(--text-muted)'
+          }}
+        >
+          <em>
+            Verified Property Capacity: VDR offers Room 1 &amp; Room 2 (₹1,000/12h), Room 3 (Mini) (₹700/12h), and the 5-Bed Devotee Community Hall (₹300/bed/12h).
+          </em>
         </div>
       </section>
 
@@ -632,7 +455,7 @@ const Home: React.FC = () => {
                   {propertyInfo.address}<br />
                   Devotees can easily reach Sri Venkateswara Swamy Temple within 3 minutes on foot for Suprabhata Seva and Sarva Darshanam.
                 </p>
-                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <a
                     href={propertyInfo.mapUrl}
                     target="_blank"
@@ -642,13 +465,16 @@ const Home: React.FC = () => {
                   >
                     Open Pin in Google Maps
                   </a>
-                  <a
-                    href={`tel:${propertyInfo.phoneTel}`}
-                    className="btn btn-primary"
-                    style={{ fontSize: '0.8rem', padding: '0.65rem 1.4rem' }}
-                  >
-                    Call for directions
-                  </a>
+                  {propertyInfo.phones.map((ph) => (
+                    <a
+                      key={ph.e164}
+                      href={ph.telHref}
+                      className="btn btn-primary"
+                      style={{ fontSize: '0.8rem', padding: '0.65rem 1.25rem' }}
+                    >
+                      Call for directions ({ph.display})
+                    </a>
+                  ))}
                 </div>
               </div>
 
@@ -674,25 +500,28 @@ const Home: React.FC = () => {
           Our property manager is available to assist with slot scheduling, family requirements, or route directions.
         </p>
 
-        <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '0.85rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+          {propertyInfo.phones.map((ph) => (
+            <a
+              key={ph.e164}
+              href={ph.telHref}
+              className="btn btn-primary"
+              style={{ padding: '0.85rem 1.55rem', fontSize: '0.85rem' }}
+            >
+              Call for directions ({ph.display})
+            </a>
+          ))}
           <a
-            href={`tel:${propertyInfo.phoneTel}`}
-            className="btn btn-primary"
-            style={{ padding: '0.85rem 1.85rem', fontSize: '0.85rem' }}
-          >
-            Call for directions ({propertyInfo.phoneDisplay})
-          </a>
-          <a
-            href={`https://wa.me/${propertyInfo.whatsappNumber}?text=Namaste,%20I%20need%20assistance%20with%20Vadapalli%20Temple%20Accommodation.`}
+            href={getWhatsappUrl('Namaste, I need assistance with Venkata Durga Rooms (VDR) Vadapalli accommodation.')}
             target="_blank"
             rel="noreferrer"
             className="btn btn-secondary"
             style={{
-              padding: '0.85rem 1.85rem',
+              padding: '0.85rem 1.65rem',
               fontSize: '0.85rem'
             }}
           >
-            WhatsApp Inquiries
+            WhatsApp Inquiries ({propertyInfo.whatsappDisplay})
           </a>
         </div>
       </section>
@@ -734,7 +563,29 @@ const Home: React.FC = () => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.85rem' }}>
                 <Link to={getCanonicalBookingPath('room-1', activeFilters)} style={{ color: '#E8DFD0', transition: 'color 0.2s' }}>Room 1 — Private Suite</Link>
                 <Link to={getCanonicalBookingPath('room-2', activeFilters)} style={{ color: '#E8DFD0', transition: 'color 0.2s' }}>Room 2 — Private Suite</Link>
+                <Link to={getCanonicalBookingPath('room-3', activeFilters)} style={{ color: '#E8DFD0', transition: 'color 0.2s' }}>Room 3 (Mini) — Compact Room</Link>
                 <Link to={getCanonicalBookingPath('hall', activeFilters)} style={{ color: '#E8DFD0', transition: 'color 0.2s' }}>Devotee Hall (5 Beds)</Link>
+              </div>
+            </div>
+
+            <div>
+              <div style={{ fontSize: '0.75rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: '#A58A5C', marginBottom: '0.85rem', fontWeight: 500 }}>
+                Contact Us &amp; Help
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.85rem' }}>
+                {propertyInfo.phones.map((ph) => (
+                  <a key={ph.e164} href={ph.telHref} style={{ color: '#E8DFD0' }}>
+                    {ph.display}
+                  </a>
+                ))}
+                <a
+                  href={getWhatsappUrl('Namaste, I would like to inquire about Venkata Durga Rooms (VDR), Vadapalli.')}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: '#E2B857', fontWeight: 600 }}
+                >
+                  WhatsApp: {propertyInfo.whatsappDisplay}
+                </a>
               </div>
             </div>
           </div>

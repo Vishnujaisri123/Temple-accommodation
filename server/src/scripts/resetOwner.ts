@@ -5,6 +5,8 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { Owner } from '../models/Owner';
 import { getSecureMongooseOptions } from '../config/db';
+import { DEFAULT_OWNER_EMAIL, LEGACY_DEFAULT_OWNER_EMAIL } from '../config/propertyContacts';
+import { validatePasswordStrength } from '../utils/security';
 
 async function resetOwner() {
   const mongoUri = process.env.MONGO_URI;
@@ -14,10 +16,21 @@ async function resetOwner() {
   }
 
   const username = (process.env.ADMIN_USERNAME || 'owner').toLowerCase().trim();
-  const email = (process.env.ADMIN_EMAIL || 'owner@vadapallitemple.com').toLowerCase().trim();
-  const password = process.env.ADMIN_PASSWORD || 'Vadapalli@2026Secure!';
+  const email = (process.env.ADMIN_EMAIL || DEFAULT_OWNER_EMAIL).toLowerCase().trim();
+  const password = (process.env.ADMIN_PASSWORD || '').trim();
 
-  console.log(`Connecting to database to synchronize owner credentials for: "${username}"...`);
+  if (!password) {
+    console.error('❌ ADMIN_PASSWORD must be provided via environment variables (never hardcoded in scripts).');
+    process.exit(1);
+  }
+
+  const pwCheck = validatePasswordStrength(password);
+  if (!pwCheck.valid) {
+    console.error(`❌ ADMIN_PASSWORD does not meet complexity requirements: ${pwCheck.message}`);
+    process.exit(1);
+  }
+
+  console.log(`Connecting to database to synchronize owner credentials for "${email}"...`);
 
   const options = getSecureMongooseOptions(mongoUri);
   await mongoose.connect(mongoUri, options);
@@ -25,7 +38,7 @@ async function resetOwner() {
   const passwordHash = await bcrypt.hash(password, 12);
 
   let owner = await Owner.findOne({
-    $or: [{ username }, { email }]
+    $or: [{ email }, { username }, { email: LEGACY_DEFAULT_OWNER_EMAIL }]
   }).select('+passwordHash');
 
   if (!owner) {

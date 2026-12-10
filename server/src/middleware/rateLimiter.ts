@@ -178,4 +178,23 @@ export const statusLookupRateLimiter = createRateLimiter({
   message: 'Too many reservation status lookups from this IP address. Please wait 5 minutes before trying again.'
 });
 
+/**
+ * 11. QR Verification Rate Limiter: Max 30 verification checks per 5 minutes per IP.
+ * Defends public verification endpoint against automated scraping or token brute-forcing.
+ */
+export const qrVerificationRateLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 30,
+  message: 'Too many verification requests from this IP address. Please wait a few minutes before scanning again.'
+});
+
+/**
+ * 12. Booking PDF Download Rate Limiter: Max 20 downloads per 5 minutes per IP.
+ */
+export const pdfDownloadRateLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 20,
+  message: 'Too many PDF download requests from this IP address. Please wait a few minutes and try again.'
+});
+
 

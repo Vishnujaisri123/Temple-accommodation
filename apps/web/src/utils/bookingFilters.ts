@@ -142,14 +142,18 @@ export const buildFilterQueryString = (filters: Partial<BookingSearchFilters>): 
  */
 export const getCanonicalAccommodationSlug = (
   accOrSlug: Pick<AccommodationItem, '_id' | 'name' | 'type' | 'slug'> | string
-): 'room-1' | 'room-2' | 'hall' => {
+): 'room-1' | 'room-2' | 'room-3' | 'hall' => {
   if (typeof accOrSlug === 'string') {
     const lower = accOrSlug.toLowerCase().trim();
     if (lower.includes('hall')) return 'hall';
+    if (lower.includes('room-3') || lower.includes('room3') || lower.includes('room 3') || lower.includes('mini')) {
+      return 'room-3';
+    }
     if (lower.includes('room-2') || lower.includes('room2') || lower.includes('room 2')) return 'room-2';
     return 'room-1';
   }
   if (accOrSlug.slug === 'hall' || accOrSlug.type === 'HALL') return 'hall';
+  if (accOrSlug.slug === 'room-3' || /room\s*3|mini/i.test(accOrSlug.name)) return 'room-3';
   if (accOrSlug.slug === 'room-2' || accOrSlug.name.toLowerCase().includes('room 2')) return 'room-2';
   return 'room-1';
 };
@@ -165,7 +169,7 @@ export const getCanonicalBookingPath = (
 
 /**
  * Resolves a route parameter (/book/:id or /rooms/:id) across canonical slugs
- * ('room-1', 'room-2', 'hall'), legacy aliases ('room1', 'room2', 'room 1', etc.),
+ * ('room-1', 'room-2', 'room-3', 'hall'), legacy aliases ('room1', 'room2', 'room3', 'mini', etc.),
  * and live MongoDB 24-hex ObjectIds.
  */
 export const resolveAccommodationByParam = (
@@ -183,6 +187,18 @@ export const resolveAccommodationByParam = (
 
   if (lower.includes('hall')) {
     return accommodations.find(a => a.type === 'HALL') || null;
+  }
+  if (
+    lower === 'room3' ||
+    lower === 'room-3' ||
+    lower === 'room-3-mini' ||
+    lower === 'room 3' ||
+    lower === 'mini' ||
+    lower.includes('room-3') ||
+    lower.includes('room 3') ||
+    lower.includes('mini')
+  ) {
+    return accommodations.find(a => /room\s*3|mini/i.test(a.name) || a.slug === 'room-3') || null;
   }
   if (lower === 'room1' || lower === 'room-1' || lower === 'room 1' || lower.includes('room-1') || lower.includes('room 1')) {
     return accommodations.find(a => a.name.toLowerCase().includes('room 1') || a.slug === 'room-1') || null;

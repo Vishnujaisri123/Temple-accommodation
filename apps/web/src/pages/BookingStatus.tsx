@@ -1,22 +1,33 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { API_BASE } from '../utils/api';
-import { SITE_PHONE_DISPLAY, SITE_PHONE_TEL } from '../config/siteConfig';
+import {
+  getWhatsappUrl,
+  PROPERTY_CONTACT_PHONES,
+  PROPERTY_WHATSAPP_DISPLAY
+} from '../config/siteConfig';
+import { PrasadamHighlight } from '../components/common/PrasadamHighlight';
+import { downloadBookingPdf } from '../utils/bookingPdf';
 
 interface BookingDetail {
   bookingId: string;
   customerName: string;
   phone: string;
   email?: string;
-  checkInDate: string;
-  checkOutDate: string;
+  checkIn?: string;
+  checkOut?: string;
+  checkInDate?: string;
+  checkOutDate?: string;
+  accommodationType?: 'PRIVATE_ROOM' | 'HALL';
+  adults?: number;
+  children?: number;
   bookingStatus: string;
   paymentStatus: string;
   paymentProvider?: string;
   reconciliationStatus?: string;
   reconciliationNotes?: string;
   totalAmount: number;
-  guestsCount: { adults: number; children: number };
+  guestsCount?: { adults: number; children: number };
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
   phonepeTransactionId?: string;
@@ -116,6 +127,7 @@ const BookingStatus: React.FC = () => {
   const [booking, setBooking] = useState<BookingDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [error, setError] = useState('');
   const [verificationMessage, setVerificationMessage] = useState('');
   const [actionMessage, setActionMessage] = useState('');
@@ -254,7 +266,8 @@ const BookingStatus: React.FC = () => {
     }
   };
 
-  const formatIstDateTime = (isoString: string): string => {
+  const formatIstDateTime = (isoString: string | undefined): string => {
+    if (!isoString) return 'N/A';
     try {
       return new Date(isoString).toLocaleString('en-IN', {
         timeZone: 'Asia/Kolkata',
@@ -270,7 +283,26 @@ const BookingStatus: React.FC = () => {
     }
   };
 
+  const handleDownloadPdf = async () => {
+    if (!booking) return;
+    setDownloadingPdf(true);
+    setError('');
+    try {
+      await downloadBookingPdf({
+        bookingId: booking.bookingId,
+        token: activeToken || undefined,
+        phone: phoneInput.replace(/\D/g, '')
+      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to download confirmed booking PDF.');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   const statusBadge = booking ? getBookingStatusPresentation(booking) : null;
+  const canDownloadConfirmedPdf =
+    Boolean(booking && booking.bookingStatus === 'CONFIRMED' && booking.paymentStatus === 'VERIFIED');
   const canGuestCancel =
     booking &&
     (booking.bookingStatus === 'PENDING_PAYMENT' || booking.bookingStatus === 'CONFIRMATION_PENDING');
@@ -503,11 +535,11 @@ const BookingStatus: React.FC = () => {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
               <span style={{ color: 'var(--text-muted)' }}>Check-In (IST):</span>
-              <span style={{ fontWeight: 600 }}>{formatIstDateTime(booking.checkInDate)}</span>
+              <span style={{ fontWeight: 600 }}>{formatIstDateTime(booking.checkIn || booking.checkInDate)}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
               <span style={{ color: 'var(--text-muted)' }}>Check-Out (IST):</span>
-              <span style={{ fontWeight: 600 }}>{formatIstDateTime(booking.checkOutDate)}</span>
+              <span style={{ fontWeight: 600 }}>{formatIstDateTime(booking.checkOut || booking.checkOutDate)}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
               <span style={{ color: 'var(--text-muted)' }}>Payment Status:</span>
@@ -519,7 +551,29 @@ const BookingStatus: React.FC = () => {
                 ₹{booking.totalAmount?.toLocaleString('en-IN')}
               </span>
             </div>
+            <div style={{ marginTop: '0.25rem' }}>
+              <PrasadamHighlight
+                unit={booking.accommodationId?.name || booking.accommodationType || 'room-1'}
+                mode="review"
+                bookedBedCount={booking.bedIds?.length || 1}
+                compact
+              />
+            </div>
           </div>
+
+          {canDownloadConfirmedPdf && (
+            <div style={{ marginBottom: '1.25rem' }}>
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={downloadingPdf}
+                className="btn-primary"
+                style={{ width: '100%', padding: '0.9rem 1.4rem', fontSize: '0.9rem' }}
+              >
+                {downloadingPdf ? 'Preparing Booking PDF...' : 'Download Booking PDF'}
+              </button>
+            </div>
+          )}
 
           {/* Aligned Cancellation & Status Explanation */}
           {booking.bookingStatus === 'CONFIRMED' && (
@@ -552,7 +606,7 @@ const BookingStatus: React.FC = () => {
                 marginBottom: '1.25rem'
               }}
             >
-              <strong>Paid — awaiting owner confirmation:</strong> Your Razorpay payment is verified and your inventory slot is reserved. You may still cancel prior to owner approval for a refund review; once approved, bookings are non-refundable.
+              <strong>Paid — awaiting owner confirmation.</strong> Your Razorpay payment is verified and your inventory slot is reserved. Your downloadable Booking PDF with QR verification will be issued once the owner confirms your stay. You may cancel prior to owner approval for a refund review.
             </div>
           )}
 
@@ -574,14 +628,26 @@ const BookingStatus: React.FC = () => {
           )}
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', borderTop: '1px solid var(--border-color)', paddingTop: '1.25rem' }}>
-            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap', alignItems: 'center', fontSize: '0.84rem' }}>
+              <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Call for directions:</span>
+              {PROPERTY_CONTACT_PHONES.map((ph) => (
+                <a
+                  key={ph.e164}
+                  href={ph.telHref}
+                  style={{ fontWeight: 600, color: 'var(--color-primary)', textDecoration: 'none' }}
+                >
+                  {ph.display}
+                </a>
+              ))}
               <a
-                href={`tel:${SITE_PHONE_TEL}`}
-                style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--color-primary)', textDecoration: 'none' }}
+                href={getWhatsappUrl('Namaste, I have a question regarding my Venkata Durga Rooms reservation.')}
+                target="_blank"
+                rel="noreferrer"
+                style={{ fontWeight: 600, color: 'var(--status-confirmed)', textDecoration: 'none' }}
               >
-                Call for directions ({SITE_PHONE_DISPLAY})
+                WhatsApp ({PROPERTY_WHATSAPP_DISPLAY})
               </a>
-              <Link to="/book" style={{ fontSize: '0.85rem', color: 'var(--color-secondary)', textDecoration: 'none', fontWeight: 600 }}>
+              <Link to="/book" style={{ color: 'var(--color-secondary)', textDecoration: 'none', fontWeight: 600 }}>
                 Book Another Stay
               </Link>
             </div>

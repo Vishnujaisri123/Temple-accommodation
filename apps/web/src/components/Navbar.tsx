@@ -2,6 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/authContextStore';
 import OwnerLoginModal from './OwnerLoginModal';
+import {
+  getWhatsappUrl,
+  PROPERTY_CONTACT_PHONES,
+  PROPERTY_WHATSAPP_DISPLAY
+} from '../config/siteConfig';
 
 interface NavbarProps {
   onOpenOwnerLogin?: () => void;
@@ -9,7 +14,16 @@ interface NavbarProps {
 
 const Navbar: React.FC<NavbarProps> = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const p = window.location.pathname.toLowerCase();
+    const s = new URLSearchParams(window.location.search);
+    return (
+      p.startsWith('/reset-password') ||
+      p.startsWith('/verify-email') ||
+      Boolean(s.get('resetToken') || s.get('verifyToken'))
+    );
+  });
   const { isAuthenticated, isDashboardActive, setIsDashboardActive, logout } = useAuth();
 
   useEffect(() => {
@@ -44,54 +58,65 @@ const Navbar: React.FC<NavbarProps> = () => {
             alignItems: 'center'
           }}
         >
-          {/* Logo & Brand Presentation (Aman-inspired minimal restraint) */}
+          {/* Logo & Brand Presentation (Circular VDR Temple Gold Medallion + Sculpted VDR Monogram) */}
           <Link
             to="/"
+            className="vdr-header-brand"
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '1rem',
+              gap: 'clamp(0.6rem, 1.6vw, 0.95rem)',
               color: 'var(--color-primary)',
-              textDecoration: 'none'
+              textDecoration: 'none',
+              flexShrink: 0,
+              marginRight: '1rem',
+              minWidth: 0
             }}
           >
             <img
               src="/favicon-192x192.png"
-              alt="Venkata Durga Rooms VDR logo"
+              alt=""
+              aria-hidden="true"
+              width={46}
+              height={46}
               style={{
-                width: '42px',
-                height: '42px',
+                width: 'clamp(38px, 8vw, 46px)',
+                height: 'clamp(38px, 8vw, 46px)',
                 objectFit: 'cover',
-                borderRadius: '8px',
+                borderRadius: '50%',
                 flexShrink: 0,
-                border: '1px solid var(--border-gold)'
+                border: '1.5px solid #C59B43',
+                boxShadow: '0 2px 10px rgba(165, 123, 43, 0.22)',
+                backgroundColor: '#0A0908'
               }}
             />
-            <div>
-              <div
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontSize: '0.96rem',
-                  fontWeight: 600,
-                  letterSpacing: '0.1em',
-                  textTransform: 'uppercase',
-                  color: 'var(--color-primary)',
-                  lineHeight: 1.15
-                }}
-              >
-                Venkata Durga Rooms
+            <div className="vdr-brand-monogram">
+              <div className="vdr-brand-letters" aria-hidden="true">
+                <span className="vdr-brand-letter">V</span>
+                <span className="vdr-brand-gem">❖</span>
+                <span className="vdr-brand-letter vdr-brand-letter--center">D</span>
+                <span className="vdr-brand-gem">❖</span>
+                <span className="vdr-brand-letter">R</span>
               </div>
-              <div
-                style={{
-                  fontSize: '0.72rem',
-                  color: 'var(--color-olive)',
-                  fontFamily: 'var(--font-telugu)',
-                  letterSpacing: '0.04em',
-                  marginTop: '0.15rem'
-                }}
-              >
+              <div className="vdr-brand-rule" aria-hidden="true" />
+              <div className="vdr-brand-subline">
                 శ్రీ వేంకటేశ్వర స్వామి సన్నిధి • వాడపల్లి
               </div>
+              <span
+                style={{
+                  position: 'absolute',
+                  width: '1px',
+                  height: '1px',
+                  padding: 0,
+                  margin: '-1px',
+                  overflow: 'hidden',
+                  clip: 'rect(0, 0, 0, 0)',
+                  whiteSpace: 'nowrap',
+                  border: 0
+                }}
+              >
+                VDR — Home
+              </span>
             </div>
           </Link>
 
@@ -264,50 +289,52 @@ const Navbar: React.FC<NavbarProps> = () => {
           </nav>
 
           {/* Mobile Menu Toggle Button */}
-          <div className="hide-on-desktop" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Link
-              to="/book"
-              className="btn btn-primary"
-              style={{
-                padding: '0.42rem 0.9rem',
-                fontSize: '0.72rem',
-                letterSpacing: '0.08em'
-              }}
-            >
-              Reserve
-            </Link>
-            <button
-              type="button"
-              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              aria-expanded={isMobileMenuOpen}
-              aria-label="Toggle navigation menu"
-              style={{
-                background: 'none',
-                border: '1px solid var(--border-color)',
-                borderRadius: 'var(--radius-sm)',
-                cursor: 'pointer',
-                color: 'var(--color-primary)',
-                padding: '0.45rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                {isMobileMenuOpen ? (
-                  <>
-                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                  </>
-                ) : (
-                  <>
-                    <line x1="4" y1="7" x2="20" y2="7"></line>
-                    <line x1="4" y1="12" x2="20" y2="12"></line>
-                    <line x1="4" y1="17" x2="20" y2="17"></line>
-                  </>
-                )}
-              </svg>
-            </button>
+          <div className="hide-on-desktop">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Link
+                to="/book"
+                className="btn btn-primary"
+                style={{
+                  padding: '0.42rem 0.9rem',
+                  fontSize: '0.72rem',
+                  letterSpacing: '0.08em'
+                }}
+              >
+                Reserve
+              </Link>
+              <button
+                type="button"
+                onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+                aria-expanded={isMobileMenuOpen}
+                aria-label="Toggle navigation menu"
+                style={{
+                  background: 'none',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-sm)',
+                  cursor: 'pointer',
+                  color: 'var(--color-primary)',
+                  padding: '0.45rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                  {isMobileMenuOpen ? (
+                    <>
+                      <line x1="18" y1="6" x2="6" y2="18"></line>
+                      <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </>
+                  ) : (
+                    <>
+                      <line x1="4" y1="7" x2="20" y2="7"></line>
+                      <line x1="4" y1="12" x2="20" y2="12"></line>
+                      <line x1="4" y1="17" x2="20" y2="17"></line>
+                    </>
+                  )}
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -408,6 +435,25 @@ const Navbar: React.FC<NavbarProps> = () => {
             >
               Check Reservation Status
             </Link>
+
+            <div style={{ paddingTop: '0.85rem', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.45rem', fontSize: '0.82rem' }}>
+              <span style={{ fontSize: '0.7rem', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                Call for Directions &amp; WhatsApp
+              </span>
+              {PROPERTY_CONTACT_PHONES.map((ph) => (
+                <a key={ph.e164} href={ph.telHref} style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
+                  📞 {ph.display}
+                </a>
+              ))}
+              <a
+                href={getWhatsappUrl('Namaste, I would like to inquire about Venkata Durga Rooms (VDR), Vadapalli.')}
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: 'var(--status-confirmed)', fontWeight: 600 }}
+              >
+                💬 WhatsApp ({PROPERTY_WHATSAPP_DISPLAY})
+              </a>
+            </div>
             
             <div style={{ paddingTop: '1rem', borderTop: '1px solid var(--border-color)' }}>
               {isAuthenticated ? (

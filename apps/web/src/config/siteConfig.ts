@@ -6,6 +6,76 @@
 const DEFAULT_SITE_URL = 'https://temple-accommodation.vercel.app';
 const DEFAULT_MAP_URL = 'https://maps.google.com/?q=Sri+Venkateswara+Swamy+Temple+Vadapalli+533237';
 
+export interface ContactPhone {
+  display: string;
+  e164: string;
+  telHref: string;
+  label: string;
+}
+
+export const PROPERTY_CONTACT_PHONES: readonly ContactPhone[] = [
+  {
+    display: '+91 99517 83995',
+    e164: '+919951783995',
+    telHref: 'tel:+919951783995',
+    label: 'Primary Desk'
+  },
+  {
+    display: '+91 83319 23995',
+    e164: '+918331923995',
+    telHref: 'tel:+918331923995',
+    label: 'Alternate Desk'
+  }
+];
+
+export const PROPERTY_WHATSAPP_NUMBER = '917207202844';
+export const PROPERTY_WHATSAPP_DISPLAY = '+91 72072 02844';
+
+export const getWhatsappUrl = (
+  message: string = 'Namaste, I would like to inquire about Venkata Durga Rooms (VDR), Vadapalli.'
+): string => `https://wa.me/${PROPERTY_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+
+export const PROPERTY_PHONE_E164 = PROPERTY_CONTACT_PHONES[0].e164;
+export const PROPERTY_PHONE_DISPLAY = PROPERTY_CONTACT_PHONES[0].display;
+export const SITE_PHONE_TEL = PROPERTY_PHONE_E164;
+export const SITE_PHONE_DISPLAY = PROPERTY_CONTACT_PHONES.map((p) => p.display).join(' / ');
+
+export const parseContactPhones = (rawPhone?: string): ContactPhone[] => {
+  if (!rawPhone || rawPhone.includes('8555085539') || rawPhone.includes('85550 85539')) {
+    return [...PROPERTY_CONTACT_PHONES];
+  }
+  const parts = rawPhone
+    .split(/[,/|]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const parsed: ContactPhone[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const digits = parts[i].replace(/\D/g, '');
+    if (digits.length >= 10) {
+      const normalized = digits.startsWith('91') ? digits : `91${digits}`;
+      const local10 = normalized.slice(-10);
+      const display = `+91 ${local10.slice(0, 5)} ${local10.slice(5)}`;
+      const e164 = `+${normalized}`;
+      parsed.push({
+        display,
+        e164,
+        telHref: `tel:${e164}`,
+        label: i === 0 ? 'Primary Desk' : 'Alternate Desk'
+      });
+    }
+  }
+  return parsed.length > 0 ? parsed : [...PROPERTY_CONTACT_PHONES];
+};
+
+export const normalizeWhatsappDigits = (rawWa?: string): string => {
+  if (!rawWa || rawWa.includes('8555085539') || rawWa.includes('85550 85539')) {
+    return PROPERTY_WHATSAPP_NUMBER;
+  }
+  const digits = rawWa.replace(/\D/g, '');
+  if (digits.length < 10) return PROPERTY_WHATSAPP_NUMBER;
+  return digits.startsWith('91') ? digits : `91${digits}`;
+};
+
 export const getCanonicalOrigin = (): string => {
   const configured = import.meta.env.VITE_SITE_URL;
   if (configured && /^https?:\/\//i.test(configured.trim())) {
@@ -21,12 +91,6 @@ export const getDefaultMapUrl = (): string => {
   }
   return DEFAULT_MAP_URL;
 };
-
-export const PROPERTY_PHONE_E164 = '+918555085539';
-export const PROPERTY_PHONE_DISPLAY = '+91 85550 85539';
-export const PROPERTY_WHATSAPP_NUMBER = '918555085539';
-export const SITE_PHONE_TEL = PROPERTY_PHONE_E164;
-export const SITE_PHONE_DISPLAY = PROPERTY_PHONE_DISPLAY;
 
 /**
  * Determines whether the current runtime environment is a non-production

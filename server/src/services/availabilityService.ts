@@ -2,6 +2,7 @@ import { Accommodation } from '../models/Accommodation';
 import { Bed } from '../models/Bed';
 import { Booking } from '../models/Booking';
 import { isPastDateTimeKolkata, formatKolkataDate, formatKolkataTime } from '../utils/dateTime';
+import { sortAccommodationsCanonical } from '../utils/accommodationOrder';
 
 export interface AvailabilitySummary {
   selectedCheckIn: string;
@@ -74,8 +75,9 @@ export class AvailabilityService {
       }
     ).catch(() => {});
 
-    // Get all active accommodations and beds
-    const accommodations = await Accommodation.find({ active: true });
+    // Get all active accommodations in canonical order and beds sorted by bedNumber
+    const rawAccommodations = await Accommodation.find({ active: true });
+    const accommodations = sortAccommodationsCanonical(rawAccommodations);
     const beds = await Bed.find({ active: true }).sort({ bedNumber: 1 });
 
     // Find all bookings that overlap with requested duration [checkIn, checkOut]
@@ -114,7 +116,7 @@ export class AvailabilityService {
 
     // Filter private rooms
     const privateRoomsList = accommodations.filter(acc => acc.type === 'PRIVATE_ROOM');
-    const totalPrivateRooms = privateRoomsList.length || 2;
+    const totalPrivateRooms = privateRoomsList.length || 3;
     const bookedPrivateRoomsCount = privateRoomsList.filter(acc => bookedAccommodationIds.has(acc._id.toString())).length;
     const availablePrivateRoomsCount = Math.max(0, totalPrivateRooms - bookedPrivateRoomsCount);
     const availablePrivateRoomIds = privateRoomsList

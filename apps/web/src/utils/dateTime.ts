@@ -133,3 +133,116 @@ export const formatTimeSlotLabel = (timeStr: string): string => {
   const displayH = h % 12 === 0 ? 12 : h % 12;
   return `${String(displayH).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
 };
+
+const CALENDAR_WEEKDAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday'
+] as const;
+
+export const CALENDAR_WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+const CALENDAR_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December'
+] as const;
+
+export const parseIsoDateParts = (
+  dateStr: string
+): { year: number; month: number; day: number } | null => {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const [yStr, mStr, dStr] = dateStr.split('-');
+  const year = parseInt(yStr, 10);
+  const month = parseInt(mStr, 10) - 1;
+  const day = parseInt(dStr, 10);
+  if (isNaN(year) || isNaN(month) || isNaN(day) || month < 0 || month > 11 || day < 1) {
+    return null;
+  }
+  const daysInThisMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  if (day > daysInThisMonth) return null;
+  return { year, month, day };
+};
+
+/**
+ * Formats a YYYY-MM-DD date string deterministically as "Saturday, 12 December".
+ */
+export const formatCalendarDateSummary = (dateStr: string): string => {
+  const parts = parseIsoDateParts(dateStr);
+  if (!parts) return '';
+  const dow = new Date(Date.UTC(parts.year, parts.month, parts.day)).getUTCDay();
+  return `${CALENDAR_WEEKDAYS[dow]}, ${parts.day} ${CALENDAR_MONTHS[parts.month]}`;
+};
+
+/**
+ * Formats a YYYY-MM-DD date string deterministically as "Saturday, 12 December 2026".
+ */
+export const formatCalendarFullDate = (dateStr: string): string => {
+  const parts = parseIsoDateParts(dateStr);
+  if (!parts) return '';
+  const dow = new Date(Date.UTC(parts.year, parts.month, parts.day)).getUTCDay();
+  return `${CALENDAR_WEEKDAYS[dow]}, ${parts.day} ${CALENDAR_MONTHS[parts.month]} ${parts.year}`;
+};
+
+export interface CalendarDayCell {
+  dateStr: string;
+  day: number;
+  fullLabel: string;
+}
+
+export const getMonthGridData = (
+  year: number,
+  monthIndex: number
+): {
+  monthYearLabel: string;
+  leadingEmptyCells: number;
+  days: CalendarDayCell[];
+} => {
+  const normalized = new Date(Date.UTC(year, monthIndex, 1));
+  const y = normalized.getUTCFullYear();
+  const m = normalized.getUTCMonth();
+  const leadingEmptyCells = normalized.getUTCDay();
+  const totalDays = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+
+  const days: CalendarDayCell[] = [];
+  for (let day = 1; day <= totalDays; day++) {
+    const dateStr = `${y}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const dow = new Date(Date.UTC(y, m, day)).getUTCDay();
+    days.push({
+      dateStr,
+      day,
+      fullLabel: `${CALENDAR_WEEKDAYS[dow]}, ${day} ${CALENDAR_MONTHS[m]} ${y}`
+    });
+  }
+
+  return {
+    monthYearLabel: `${CALENDAR_MONTHS[m]} ${y}`,
+    leadingEmptyCells,
+    days
+  };
+};
+
+export const shiftYearMonth = (
+  year: number,
+  monthIndex: number,
+  deltaMonths: number
+): { year: number; month: number } => {
+  const shifted = new Date(Date.UTC(year, monthIndex + deltaMonths, 1));
+  return {
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth()
+  };
+};

@@ -5,6 +5,7 @@ import { WebhookEvent } from '../models/WebhookEvent';
 import { PhonePeService } from '../services/PhonePeService';
 import { RazorpayService } from '../services/RazorpayService';
 import { EmailService } from '../services/emailService';
+import { resolveOwnerAlertEmail } from '../config/propertyContacts';
 import { requireBookingOwnership, BookingAuthorizedRequest } from '../middleware/ownershipMiddleware';
 import { paymentInitiationRateLimiter } from '../middleware/rateLimiter';
 import { botProtectionMiddleware, honeypotMiddleware } from '../middleware/botProtection';
@@ -182,7 +183,7 @@ router.post('/callback', async (req: Request, res: Response) => {
 
       // Notify owner about forged webhook attempt
       await EmailService.sendSecurityAlert(
-        process.env.ADMIN_EMAIL || 'owner@vadapallitemple.com',
+        resolveOwnerAlertEmail(),
         'CRITICAL: Forged PhonePe Webhook Attempt Detected',
         `A payment webhook with an invalid cryptographic signature was received and blocked from IP: ${clientIp}.`
       );
@@ -263,7 +264,7 @@ router.post('/callback', async (req: Request, res: Response) => {
         });
 
         await EmailService.sendSecurityAlert(
-          process.env.ADMIN_EMAIL || 'owner@vadapallitemple.com',
+          resolveOwnerAlertEmail(),
           'CRITICAL: Payment Transaction ID Replay Attack Detected',
           `Transaction ID ${transactionId} was presented for booking ${booking.bookingId}, but it was already used for ${duplicateTxnBooking.bookingId}.`
         );
@@ -318,7 +319,7 @@ router.post('/callback', async (req: Request, res: Response) => {
       });
 
       await EmailService.sendSecurityAlert(
-        process.env.ADMIN_EMAIL || 'owner@vadapallitemple.com',
+        resolveOwnerAlertEmail(),
         'CRITICAL: Payment Amount Mismatch Detected',
         `Booking ${booking.bookingId} expected ₹${booking.totalAmount} (${expectedAmountPaise} paise) but PhonePe reported ${verifiedAmountPaise} paise. Booking marked for owner review.`
       );
@@ -812,7 +813,7 @@ router.post('/razorpay/webhook', async (req: Request, res: Response) => {
         details: { provider: 'RAZORPAY', message: 'Forged Razorpay webhook signature rejected' }
       });
       await EmailService.sendSecurityAlert(
-        process.env.ADMIN_EMAIL || 'owner@vadapallitemple.com',
+        resolveOwnerAlertEmail(),
         'CRITICAL: Forged Razorpay Webhook Blocked',
         `Invalid Razorpay webhook signature detected from IP ${clientIp}.`
       );

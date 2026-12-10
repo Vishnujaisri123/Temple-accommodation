@@ -1,6 +1,7 @@
 import React from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
-import { DEFAULT_ACCOMMODATIONS } from '../data/accommodations';
+import { DEFAULT_ACCOMMODATIONS, getUnitPhotoSet } from '../data/accommodations';
+import { PrasadamHighlight } from '../components/common/PrasadamHighlight';
 import {
   resolveAccommodationByParam,
   parseFiltersFromSearchParams,
@@ -14,8 +15,9 @@ const RoomDetails: React.FC = () => {
 
   const unit = resolveAccommodationByParam(DEFAULT_ACCOMMODATIONS, id) || DEFAULT_ACCOMMODATIONS[0];
   const isHall = unit.type === 'HALL';
+  const isMini = /room\s*3|mini/i.test(unit.name);
   const bookingUrl = getCanonicalBookingPath(unit, filters);
-  const photo = unit.images?.[0] || '/hero-bg.jpg';
+  const photoSet = getUnitPhotoSet(unit);
 
   return (
     <section className="animate-fade-in" style={{ padding: '4.5rem 1.5rem 6rem', maxWidth: '980px', margin: '0 auto' }}>
@@ -26,17 +28,29 @@ const RoomDetails: React.FC = () => {
       </div>
 
       <div className="card" style={{ backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)' }}>
-        <img
-          src={photo}
-          alt={`${unit.name} at Venkata Durga Rooms (VDR) near Sri Venkateswara Swamy Temple`}
-          style={{ width: '100%', maxHeight: '360px', objectFit: 'cover', borderBottom: '1px solid var(--border-color)' }}
-        />
+        <div style={{ position: 'relative', width: '100%', aspectRatio: '16 / 9', overflow: 'hidden', borderBottom: '1px solid var(--border-color)' }}>
+          <img
+            src={photoSet.primary.src1200}
+            srcSet={`${photoSet.primary.src640} 640w, ${photoSet.primary.src1200} 1200w`}
+            sizes="(max-width: 768px) 100vw, 980px"
+            width={photoSet.primary.width}
+            height={photoSet.primary.height}
+            alt={photoSet.primary.alt}
+            loading="eager"
+            fetchPriority="high"
+            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+          />
+        </div>
 
         <div style={{ padding: '2.5rem 2rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
             <div>
               <span className="editorial-eyebrow">
-                {isHall ? 'Community Lodging • 5 Beds' : 'Private Suite • Attached Western Bath'}
+                {isHall
+                  ? 'Community Lodging • 5 Individual Beds'
+                  : isMini
+                    ? 'Compact Private Room • Shared Bath'
+                    : 'Private Suite • Attached Western Bath'}
               </span>
               <h1 style={{ fontSize: 'clamp(2rem, 4vw, 2.75rem)', color: 'var(--color-primary)', margin: '0.35rem 0 0 0', fontWeight: 500 }}>
                 {unit.name}
@@ -61,7 +75,11 @@ const RoomDetails: React.FC = () => {
             <div style={{ padding: '1rem', backgroundColor: 'var(--bg-sandstone-light)', borderRadius: 'var(--radius-sm)' }}>
               <div style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)' }}>Capacity</div>
               <strong style={{ color: 'var(--color-primary)' }}>
-                {isHall ? '5 Individual Single Beds' : `Max ${unit.capacity.adults} Adults + ${unit.capacity.children} Kids (<15)`}
+                {isHall
+                  ? '5 Individual Single Beds'
+                  : unit.capacity.children > 0
+                    ? `Max ${unit.capacity.adults} Adults + ${unit.capacity.children} Kids (<15)`
+                    : `Max ${unit.capacity.adults} Adults`}
               </strong>
             </div>
             <div style={{ padding: '1rem', backgroundColor: 'var(--bg-sandstone-light)', borderRadius: 'var(--radius-sm)' }}>
@@ -74,9 +92,14 @@ const RoomDetails: React.FC = () => {
             </div>
           </div>
 
+          {/* Complimentary Prasadam Inclusion */}
+          <div style={{ marginBottom: '2rem' }}>
+            <PrasadamHighlight unit={unit} mode="card" />
+          </div>
+
           {unit.amenities && unit.amenities.length > 0 && (
             <div style={{ marginBottom: '2.25rem' }}>
-              <h2 style={{ fontSize: '1.15rem', color: 'var(--color-primary)', marginBottom: '0.75rem' }}>Included Pilgrim Comforts</h2>
+              <h2 style={{ fontSize: '1.15rem', color: 'var(--color-primary)', marginBottom: '0.75rem' }}>Verified Room &amp; Facility Details</h2>
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                 {unit.amenities.map(item => (
                   <span
@@ -97,9 +120,49 @@ const RoomDetails: React.FC = () => {
             </div>
           )}
 
+          {/* Gallery Images (e.g., Shared Bathroom for Room 3 Mini & Devotee Hall — never used as main cover) */}
+          {photoSet.gallery.length > 0 && (
+            <div style={{ marginBottom: '2.25rem' }}>
+              <h2 style={{ fontSize: '1.15rem', color: 'var(--color-primary)', marginBottom: '0.75rem' }}>
+                Facility Gallery
+              </h2>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
+                {photoSet.gallery.map((gal) => (
+                  <figure
+                    key={gal.src1200}
+                    style={{
+                      margin: 0,
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 'var(--radius-sm)',
+                      overflow: 'hidden',
+                      backgroundColor: '#FAF8F5'
+                    }}
+                  >
+                    <img
+                      src={gal.src1200}
+                      srcSet={`${gal.src640} 640w, ${gal.src1200} 1200w`}
+                      sizes="(max-width: 768px) 100vw, 440px"
+                      width={gal.width}
+                      height={gal.height}
+                      alt={gal.alt}
+                      loading="lazy"
+                      decoding="async"
+                      style={{ width: '100%', height: 'auto', aspectRatio: '16 / 9', objectFit: 'cover', display: 'block' }}
+                    />
+                    {gal.caption && (
+                      <figcaption style={{ padding: '0.6rem 0.85rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                        {gal.caption}
+                      </figcaption>
+                    )}
+                  </figure>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
             <Link to={bookingUrl} className={`btn ${isHall ? 'btn-gold' : 'btn-primary'}`} style={{ flex: '1 1 240px' }}>
-              {isHall ? 'Select Hall Beds & Reserve' : `Reserve ${unit.name}`}
+              {isHall ? 'Select Hall Beds & Reserve' : `Book ${unit.name}`}
             </Link>
             <Link to="/contact" className="btn btn-secondary" style={{ flex: '1 1 180px' }}>
               Directions &amp; Contact

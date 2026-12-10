@@ -109,6 +109,9 @@ const runPrerender = async () => {
         'Disallow: /book',
         'Disallow: /status',
         'Disallow: /payment',
+        'Disallow: /verify',
+        'Disallow: /reset-password',
+        'Disallow: /verify-email',
         'Disallow: /admin',
         'Disallow: /api/',
         '',
@@ -125,6 +128,7 @@ const runPrerender = async () => {
     { loc: `${origin}/rooms`, changefreq: 'weekly', priority: '0.9' },
     { loc: `${origin}/rooms/room-1`, changefreq: 'weekly', priority: '0.8' },
     { loc: `${origin}/rooms/room-2`, changefreq: 'weekly', priority: '0.8' },
+    { loc: `${origin}/rooms/room-3`, changefreq: 'weekly', priority: '0.8' },
     { loc: `${origin}/rooms/hall`, changefreq: 'weekly', priority: '0.8' },
     { loc: `${origin}/contact`, changefreq: 'monthly', priority: '0.7' }
   ];

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { usePropertyInfo } from '../hooks/usePropertyInfo';
+import { getWhatsappUrl } from '../config/siteConfig';
 
 const Contact: React.FC = () => {
   const propertyInfo = usePropertyInfo();
@@ -23,38 +24,42 @@ const Contact: React.FC = () => {
         <div className="card" style={{ padding: '2.5rem', backgroundColor: '#FFFFFF' }}>
           <span className="editorial-eyebrow">Direct Assistance</span>
           <h2 style={{ fontSize: '1.5rem', color: 'var(--color-primary)', margin: '0.4rem 0 1.5rem 0', fontWeight: 500 }}>
-            Property Management
+            Contact Us &amp; Call for Directions
           </h2>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', fontSize: '0.92rem', color: 'var(--text-main)' }}>
             <div>
-              <strong>Phone Support</strong>
-              <div style={{ color: 'var(--text-muted)', marginTop: '0.2rem', marginBottom: '0.5rem' }}>
-                {propertyInfo.phoneDisplay} (6:00 AM – 9:30 PM IST daily)
+              <strong>Call for Directions / Desk Support (6:00 AM – 9:30 PM IST daily)</strong>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginTop: '0.65rem' }}>
+                {propertyInfo.phones.map((ph) => (
+                  <a
+                    key={ph.e164}
+                    href={ph.telHref}
+                    className="btn btn-primary"
+                    style={{ fontSize: '0.84rem', padding: '0.65rem 1.2rem', justifyContent: 'space-between' }}
+                  >
+                    <span>Call for directions</span>
+                    <span>{ph.display}</span>
+                  </a>
+                ))}
               </div>
-              <a
-                href={`tel:${propertyInfo.phoneTel}`}
-                className="btn btn-primary"
-                style={{ fontSize: '0.8rem', padding: '0.55rem 1.25rem' }}
-              >
-                Call for directions
-              </a>
             </div>
 
             <div>
-              <strong>WhatsApp Messaging</strong>
-              <div style={{ marginTop: '0.25rem' }}>
+              <strong>WhatsApp Messaging ({propertyInfo.whatsappDisplay})</strong>
+              <div style={{ marginTop: '0.45rem', marginBottom: '0.3rem' }}>
                 <a
-                  href={`https://wa.me/${propertyInfo.whatsappNumber}?text=Namaste,%20I%20would%20like%20to%20inquire%20about%20Vadapalli%20Temple%20Accommodation.`}
+                  href={getWhatsappUrl('Namaste, I would like to inquire about Venkata Durga Rooms (VDR), Vadapalli.')}
                   target="_blank"
                   rel="noreferrer"
-                  style={{ color: 'var(--status-confirmed)', fontWeight: 600 }}
+                  className="btn btn-secondary"
+                  style={{ color: 'var(--status-confirmed)', borderColor: 'rgba(74, 107, 82, 0.45)', fontWeight: 600 }}
                 >
-                  Chat on WhatsApp →
+                  Chat on WhatsApp ({propertyInfo.whatsappDisplay}) →
                 </a>
               </div>
               <small style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
-                Quick support for arrival check-ins and room questions
+                Quick WhatsApp support for arrival check-ins and room questions
               </small>
             </div>
 

@@ -1,6 +1,17 @@
+export type CanonicalUnitSlug = 'room-1' | 'room-2' | 'room-3' | 'hall';
+
+export interface ResponsivePhotoEntry {
+  src640: string;
+  src1200: string;
+  width: number;
+  height: number;
+  alt: string;
+  caption?: string;
+}
+
 export interface AccommodationItem {
   _id: string;
-  slug?: 'room-1' | 'room-2' | 'hall';
+  slug?: CanonicalUnitSlug;
   name: string;
   type: 'PRIVATE_ROOM' | 'HALL';
   description: string;
@@ -22,9 +33,210 @@ export interface AccommodationItem {
   }>;
 }
 
+export const ROOM_PHOTO_SETS: Record<
+  CanonicalUnitSlug,
+  { primary: ResponsivePhotoEntry; gallery: ResponsivePhotoEntry[] }
+> = {
+  'room-1': {
+    primary: {
+      src640: '/images/rooms/room-1-640.webp',
+      src1200: '/images/rooms/room-1-1200.webp',
+      width: 1200,
+      height: 675,
+      alt: 'Venkata Durga Rooms Room 1 private suite with double bed and attached western bathroom'
+    },
+    gallery: []
+  },
+  'room-2': {
+    primary: {
+      src640: '/images/rooms/room-2-640.webp',
+      src1200: '/images/rooms/room-2-1200.webp',
+      width: 1200,
+      height: 675,
+      alt: 'Venkata Durga Rooms Room 2 private family suite with attached western bathroom'
+    },
+    gallery: []
+  },
+  'room-3': {
+    primary: {
+      src640: '/images/rooms/room-3-640.webp',
+      src1200: '/images/rooms/room-3-1200.webp',
+      width: 1200,
+      height: 675,
+      alt: 'Venkata Durga Rooms Room 3 (Mini) compact private room with double bed and ceiling fan'
+    },
+    gallery: [
+      {
+        src640: '/images/rooms/shared-bath-640.webp',
+        src1200: '/images/rooms/shared-bath-1200.webp',
+        width: 1200,
+        height: 675,
+        alt: 'Shared tiled bathroom with water heater geyser for Room 3 (Mini) and Devotee Hall',
+        caption: 'Shared Bathroom with Geyser (Room 3 Mini & Hall)'
+      }
+    ]
+  },
+  hall: {
+    primary: {
+      src640: '/images/rooms/hall-640.webp',
+      src1200: '/images/rooms/hall-1200.webp',
+      width: 1200,
+      height: 675,
+      alt: 'Venkata Durga Rooms Devotee Community Hall with 5 individually bookable floor beds'
+    },
+    gallery: [
+      {
+        src640: '/images/rooms/shared-bath-640.webp',
+        src1200: '/images/rooms/shared-bath-1200.webp',
+        width: 1200,
+        height: 675,
+        alt: 'Clean shared bathroom with mounted hot-water geyser for Devotee Community Hall',
+        caption: 'Clean Shared Bathroom with Hot Water Geyser'
+      }
+    ]
+  }
+};
+
+export const resolveUnitSlug = (
+  accOrSlug: Pick<AccommodationItem, '_id' | 'name' | 'type' | 'slug'> | string
+): CanonicalUnitSlug => {
+  if (typeof accOrSlug === 'string') {
+    const lower = accOrSlug.toLowerCase().trim();
+    if (lower.includes('hall')) return 'hall';
+    if (lower.includes('room-3') || lower.includes('room3') || lower.includes('room 3') || lower.includes('mini')) {
+      return 'room-3';
+    }
+    if (lower.includes('room-2') || lower.includes('room2') || lower.includes('room 2')) {
+      return 'room-2';
+    }
+    return 'room-1';
+  }
+
+  if (accOrSlug.slug) return accOrSlug.slug;
+  const lowerName = (accOrSlug.name || '').toLowerCase();
+  if (accOrSlug.type === 'HALL' || lowerName.includes('hall')) return 'hall';
+  if (lowerName.includes('room 3') || lowerName.includes('room3') || lowerName.includes('mini')) return 'room-3';
+  if (lowerName.includes('room 2') || lowerName.includes('room2')) return 'room-2';
+  return 'room-1';
+};
+
+export const getUnitPhotoSet = (
+  accOrSlug: Pick<AccommodationItem, '_id' | 'name' | 'type' | 'slug'> | string
+) => ROOM_PHOTO_SETS[resolveUnitSlug(accOrSlug)];
+
+export const PRASADAM_HEADING = 'Free prasadam with your stay';
+
+export type PrasadamIconKind = 'laddu' | 'pulihora';
+
+export interface PrasadamRow {
+  icon: PrasadamIconKind;
+  quantityLabel: string;
+  textAfterQuantity: string;
+  fullText: string;
+}
+
+export interface PrasadamInclusion {
+  heading: string;
+  cardRows: PrasadamRow[];
+  reviewRows: PrasadamRow[];
+  cardText: string;
+  reviewText: string;
+}
+
 /**
- * Authentic baseline accommodations for Vadapalli Sri Venkateswara Swamy Sanctuary.
- * Includes verified property details, pricing, amenities, capacities, and images.
+ * Computes complimentary Sri Venkateswara Swamy prasadam stay inclusion
+ * with zero price adjustment.
+ */
+export const getPrasadamInclusion = (
+  accOrSlug: Pick<AccommodationItem, '_id' | 'name' | 'type' | 'slug'> | string,
+  bookedBedCount: number = 1
+): PrasadamInclusion => {
+  const slug = resolveUnitSlug(accOrSlug);
+
+  if (slug === 'hall') {
+    const count = Math.max(1, Math.floor(bookedBedCount || 1));
+    const noun = count === 1 ? 'laddu' : 'laddus';
+    return {
+      heading: PRASADAM_HEADING,
+      cardRows: [
+        {
+          icon: 'laddu',
+          quantityLabel: '1',
+          textAfterQuantity: ' free laddu per booked bed',
+          fullText: '1 free laddu per booked bed'
+        }
+      ],
+      reviewRows: [
+        {
+          icon: 'laddu',
+          quantityLabel: String(count),
+          textAfterQuantity: ` free ${noun}`,
+          fullText: `${count} free ${noun}`
+        }
+      ],
+      cardText: '1 free laddu per booked bed',
+      reviewText: `${count} free ${noun}`
+    };
+  }
+
+  if (slug === 'room-3') {
+    const rows: PrasadamRow[] = [
+      {
+        icon: 'laddu',
+        quantityLabel: '2',
+        textAfterQuantity: ' free laddus',
+        fullText: '2 free laddus'
+      }
+    ];
+    return {
+      heading: PRASADAM_HEADING,
+      cardRows: rows,
+      reviewRows: rows,
+      cardText: '2 free laddus',
+      reviewText: '2 free laddus'
+    };
+  }
+
+  const suiteRows: PrasadamRow[] = [
+    {
+      icon: 'laddu',
+      quantityLabel: '2',
+      textAfterQuantity: ' free laddus',
+      fullText: '2 free laddus'
+    },
+    {
+      icon: 'pulihora',
+      quantityLabel: '2',
+      textAfterQuantity: ' free pulihora packets',
+      fullText: '2 free pulihora packets'
+    }
+  ];
+
+  return {
+    heading: PRASADAM_HEADING,
+    cardRows: suiteRows,
+    reviewRows: suiteRows,
+    cardText: '2 free laddus, 2 free pulihora packets',
+    reviewText: '2 free laddus & 2 free pulihora packets'
+  };
+};
+
+const SLUG_ORDER: Record<CanonicalUnitSlug, number> = {
+  'room-1': 0,
+  'room-2': 1,
+  'room-3': 2,
+  hall: 3
+};
+
+export const sortAccommodationsCanonical = <
+  T extends Pick<AccommodationItem, '_id' | 'name' | 'type' | 'slug'>
+>(
+  list: T[]
+): T[] => [...list].sort((a, b) => SLUG_ORDER[resolveUnitSlug(a)] - SLUG_ORDER[resolveUnitSlug(b)]);
+
+/**
+ * Verified property inventory for Venkata Durga Rooms (VDR), Vadapalli.
+ * Order: Room 1, Room 2, Room 3 (Mini), Devotee Hall.
  */
 export const DEFAULT_ACCOMMODATIONS: AccommodationItem[] = [
   {
@@ -33,12 +245,12 @@ export const DEFAULT_ACCOMMODATIONS: AccommodationItem[] = [
     name: 'Room 1',
     type: 'PRIVATE_ROOM',
     description:
-      'Spacious private suite with attached western bathroom, 24/7 hot water geyser, inverter backup, and quiet private entry. Located 200m from Sri Venkateswara Swamy Temple.',
+      'Spacious private suite with double bed, attached western bathroom, ceiling fan, built-in wall storage, and quiet entry. Located 200m from Sri Venkateswara Swamy Temple.',
     capacity: { adults: 2, children: 2 },
     pricePerDay: 1000,
     bathroomType: 'Attached Western',
-    amenities: ['Attached Western Bath', '24/7 Hot Water Geyser', 'Inverter Power Backup', 'Purified RO Water', 'Free Vehicle Parking'],
-    images: ['/hero-bg.jpg'],
+    amenities: ['Attached Western Bath', 'Ceiling Fan', 'Built-in Storage', 'Purified RO Water', '200m to Temple'],
+    images: ['/images/rooms/room-1-1200.webp'],
     active: true
   },
   {
@@ -47,12 +259,26 @@ export const DEFAULT_ACCOMMODATIONS: AccommodationItem[] = [
     name: 'Room 2',
     type: 'PRIVATE_ROOM',
     description:
-      'Quiet private family suite with attached western bathroom, clean linen, inverter backup, and dedicated dressing space. Only a 2-minute walk to the sacred sanctum.',
+      'Quiet private family suite with double bed, attached western bathroom, ceiling fan, clean bedding, and wall storage just 2 minutes from the temple sanctum.',
     capacity: { adults: 2, children: 2 },
     pricePerDay: 1000,
     bathroomType: 'Attached Western',
-    amenities: ['Attached Western Bath', '24/7 Hot Water Geyser', 'Inverter Power Backup', 'Purified RO Water', 'Free Vehicle Parking'],
-    images: ['/venkateshwara_bg.png'],
+    amenities: ['Attached Western Bath', 'Ceiling Fan', 'Built-in Storage', 'Purified RO Water', '200m to Temple'],
+    images: ['/images/rooms/room-2-1200.webp'],
+    active: true
+  },
+  {
+    _id: 'room-3',
+    slug: 'room-3',
+    name: 'Room 3 (Mini)',
+    type: 'PRIVATE_ROOM',
+    description:
+      'Compact private room with double bed, ceiling fan, wall charging socket, and shared bathroom with hot water geyser. Affordable private rest steps from the temple.',
+    capacity: { adults: 2, children: 0 },
+    pricePerDay: 700,
+    bathroomType: 'Shared (Common Bath)',
+    amenities: ['Double Bed', 'Ceiling Fan', 'Wall Charging Socket', 'Shared Bathroom with Geyser', 'Purified RO Water'],
+    images: ['/images/rooms/room-3-1200.webp', '/images/rooms/shared-bath-1200.webp'],
     active: true
   },
   {
@@ -61,12 +287,12 @@ export const DEFAULT_ACCOMMODATIONS: AccommodationItem[] = [
     name: 'Devotee Community Hall',
     type: 'HALL',
     description:
-      'Airy, peaceful community hall offering 5 independently bookable single cots with personal charging points, ceiling fans, and clean shared bathrooms. Ideal for solo pilgrims and small groups.',
+      'Airy community hall offering 5 independently bookable floor beds with individual pillows and blankets, wall charging points, ceiling fan, and clean shared bathroom with geyser.',
     capacity: { adults: 5, children: 0 },
     pricePerDay: 300,
     bathroomType: 'Shared',
-    amenities: ['5 Individual Single Cots', 'Personal Charging Points', 'Ceiling Fans', 'Clean Shared Bathrooms', 'Purified RO Water'],
-    images: ['/hero-bg.jpg'],
+    amenities: ['5 Individual Beds', 'Wall Charging Points', 'Ceiling Fan', 'Shared Bathroom with Geyser', 'Purified RO Water'],
+    images: ['/images/rooms/hall-1200.webp', '/images/rooms/shared-bath-1200.webp'],
     active: true,
     totalBeds: 5,
     availableBeds: 5,

@@ -17,10 +17,12 @@ const getInitialTokenState = (): {
     return { mode: 'LOGIN', resetToken: '', verifyToken: '' };
   }
   const params = new URLSearchParams(window.location.search);
-  const resetToken = params.get('resetToken') || '';
-  const verifyToken = params.get('verifyToken') || '';
-  if (resetToken) return { mode: 'RESET', resetToken, verifyToken: '' };
-  if (verifyToken) return { mode: 'VERIFY_EMAIL', resetToken: '', verifyToken };
+  const path = window.location.pathname.toLowerCase();
+  const tokenParam = params.get('token') || '';
+  const resetToken = params.get('resetToken') || (path.startsWith('/reset-password') ? tokenParam : '');
+  const verifyToken = params.get('verifyToken') || (path.startsWith('/verify-email') ? tokenParam : '');
+  if (resetToken || path.startsWith('/reset-password')) return { mode: 'RESET', resetToken, verifyToken: '' };
+  if (verifyToken || path.startsWith('/verify-email')) return { mode: 'VERIFY_EMAIL', resetToken: '', verifyToken };
   return { mode: 'LOGIN', resetToken: '', verifyToken: '' };
 };
 

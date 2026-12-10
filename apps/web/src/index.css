@@ -378,3 +378,705 @@ textarea:focus-visible,
   grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
   gap: 2.25rem;
 }
+
+
+section[id] {
+  scroll-margin-top: 82px;
+}
+
+/* ================================================================
+   VDR Sculpted Header Monogram & Sanctuary Wordmark
+   ================================================================ */
+.vdr-header-brand {
+  position: relative;
+}
+
+.vdr-brand-monogram {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.vdr-brand-letters {
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(0.18rem, 0.6vw, 0.32rem);
+  font-family: var(--font-display);
+  font-size: clamp(1.18rem, 2.5vw, 1.52rem);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  color: #262521;
+  transition: transform var(--transition-normal), letter-spacing var(--transition-normal);
+}
+
+.vdr-brand-letter {
+  background: linear-gradient(155deg, #49382B 0%, #262521 55%, #7A5A28 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.vdr-brand-letter--center {
+  background: linear-gradient(145deg, #D5AB4E 0%, #9E7222 55%, #C89B3C 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  transform: translateY(-0.5px);
+}
+
+.vdr-brand-gem {
+  font-size: clamp(0.45rem, 1vw, 0.56rem);
+  color: #B58A36;
+  letter-spacing: 0;
+  opacity: 0.88;
+}
+
+.vdr-brand-rule {
+  width: 100%;
+  max-width: 112px;
+  height: 1.5px;
+  margin-top: 0.24rem;
+  background: linear-gradient(
+    90deg,
+    #B58A36 0%,
+    rgba(181, 138, 54, 0.45) 65%,
+    transparent 100%
+  );
+  transition: max-width var(--transition-normal), opacity var(--transition-normal);
+}
+
+.vdr-brand-subline {
+  font-size: clamp(0.6rem, 1.65vw, 0.68rem);
+  color: var(--color-olive);
+  font-family: var(--font-telugu);
+  letter-spacing: 0.03em;
+  margin-top: 0.16rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vdr-header-brand:hover .vdr-brand-letters,
+.vdr-header-brand:focus-visible .vdr-brand-letters {
+  letter-spacing: 0.18em;
+}
+
+.vdr-header-brand:hover .vdr-brand-rule,
+.vdr-header-brand:focus-visible .vdr-brand-rule {
+  max-width: 132px;
+}
+
+/* ================================================================
+   VDR Full-Section Room Photo Reveal Showcase ("Timed Cards Opening")
+   ================================================================ */
+@keyframes vdrDetailFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.vdr-stage {
+  position: relative;
+  width: 100%;
+  min-height: clamp(610px, 78vh, 760px);
+  background-color: #151210;
+  color: #F7F4ED;
+  overflow: hidden;
+  contain: layout style;
+  display: flex;
+  flex-direction: column;
+}
+
+.vdr-stage--contained {
+  border-radius: 8px;
+  border: 1px solid rgba(165, 138, 92, 0.32);
+  box-shadow: 0 22px 54px rgba(21, 18, 16, 0.18);
+}
+
+.vdr-stage__bg-layer,
+.vdr-stage__reveal-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.vdr-stage__bg-layer {
+  z-index: 1;
+}
+
+.vdr-stage__reveal-layer {
+  z-index: 2;
+  transform-origin: center center;
+  will-change: transform, clip-path;
+}
+
+.vdr-stage__bg-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  display: block;
+  user-select: none;
+}
+
+.vdr-stage__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      95deg,
+      rgba(14, 11, 9, 0.9) 0%,
+      rgba(14, 11, 9, 0.72) 42%,
+      rgba(14, 11, 9, 0.34) 74%,
+      rgba(14, 11, 9, 0.42) 100%
+    ),
+    linear-gradient(
+      to top,
+      rgba(12, 10, 8, 0.92) 0%,
+      rgba(12, 10, 8, 0.48) 38%,
+      rgba(12, 10, 8, 0.18) 70%,
+      rgba(12, 10, 8, 0.62) 100%
+    );
+}
+
+.vdr-stage__content {
+  position: relative;
+  z-index: 4;
+  flex: 1;
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: clamp(2.25rem, 4.5vw, 3.6rem) clamp(1.25rem, 4vw, 3rem) clamp(2rem, 3.8vw, 3rem);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2.25rem;
+}
+
+.vdr-stage__top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+
+.vdr-stage__controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.vdr-stage__nav-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid rgba(232, 223, 208, 0.42);
+  background-color: rgba(20, 17, 15, 0.48);
+  color: #F7F4ED;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  cursor: pointer;
+  transition: background-color 220ms ease, border-color 220ms ease, transform 220ms ease;
+}
+
+.vdr-stage__nav-btn:hover {
+  background-color: rgba(226, 184, 87, 0.22);
+  border-color: #E2B857;
+  transform: translateY(-1px);
+}
+
+.vdr-stage__bottom-grid {
+  display: grid;
+  grid-template-columns: minmax(310px, 1fr) minmax(380px, 1.15fr);
+  align-items: end;
+  gap: clamp(1.5rem, 3.2vw, 3rem);
+}
+
+.vdr-stage__details {
+  min-width: 0;
+  max-width: 560px;
+  transition: opacity 220ms ease, transform 240ms ease;
+}
+
+.vdr-stage__details--Transitioning {
+  opacity: 0.12;
+  transform: translateY(10px);
+}
+
+.vdr-stage__details--Settled .vdr-stage__stagger-item {
+  animation: vdrDetailFadeUp 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger, 0) * 55ms);
+}
+
+.vdr-stage__thumbs-wrap {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.7rem;
+}
+
+.vdr-stage__thumbs-row {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.vdr-thumb-card {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+  aspect-ratio: 16 / 10;
+  border-radius: 10px;
+  overflow: hidden;
+  padding: 0;
+  border: 1.5px solid rgba(232, 223, 208, 0.34);
+  background-color: #1A1715;
+  color: #F7F4ED;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.38);
+  transition:
+    border-color 260ms ease,
+    box-shadow 260ms ease,
+    opacity 260ms ease,
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vdr-thumb-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(226, 184, 87, 0.85);
+}
+
+.vdr-thumb-card--active {
+  border: 2px solid #E2B857;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(226, 184, 87, 0.35);
+}
+
+.vdr-thumb-card__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  display: block;
+  transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1), filter 300ms ease;
+  filter: brightness(0.84);
+}
+
+.vdr-thumb-card:hover .vdr-thumb-card__img {
+  transform: scale(1.06);
+  filter: brightness(0.95);
+}
+
+.vdr-thumb-card--active .vdr-thumb-card__img {
+  filter: brightness(0.96);
+}
+
+.vdr-thumb-card__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(12, 10, 8, 0.92) 0%,
+    rgba(12, 10, 8, 0.45) 52%,
+    rgba(12, 10, 8, 0.08) 100%
+  );
+  pointer-events: none;
+}
+
+.vdr-thumb-card__badge {
+  position: absolute;
+  top: 0.45rem;
+  left: 0.45rem;
+  z-index: 2;
+  padding: 0.16rem 0.45rem;
+  border-radius: 3px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background-color: #E2B857;
+  color: #161310;
+}
+
+.vdr-thumb-card__meta {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0.65rem 0.7rem;
+}
+
+.vdr-thumb-card:focus-visible,
+.vdr-stage__nav-btn:focus-visible,
+.vdr-stage__cta:focus-visible,
+.vdr-stage__gallery-btn:focus-visible,
+.vdr-stage__details-link:focus-visible {
+  outline: 3px solid #E2B857;
+  outline-offset: 2px;
+}
+
+@media (max-width: 959px) {
+  .vdr-stage {
+    min-height: clamp(640px, 84vh, 780px);
+  }
+
+  .vdr-stage__scrim {
+    background:
+      linear-gradient(
+        to top,
+        rgba(12, 10, 8, 0.94) 0%,
+        rgba(12, 10, 8, 0.72) 52%,
+        rgba(12, 10, 8, 0.35) 78%,
+        rgba(12, 10, 8, 0.68) 100%
+      );
+  }
+
+  .vdr-stage__bottom-grid {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1.35rem;
+  }
+
+  .vdr-stage__details {
+    max-width: 100%;
+  }
+
+  .vdr-stage__thumbs-wrap {
+    align-items: stretch;
+  }
+
+  .vdr-stage__thumbs-row {
+    justify-content: flex-start;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 0.35rem;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(226, 184, 87, 0.45) transparent;
+  }
+
+  .vdr-thumb-card {
+    flex: 0 0 clamp(154px, 44vw, 184px);
+    scroll-snap-align: start;
+    order: 0 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vdr-brand-letters,
+  .vdr-brand-rule,
+  .vdr-stage__details,
+  .vdr-thumb-card,
+  .vdr-thumb-card__img,
+  .vdr-stage__nav-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .vdr-stage__details--Settled .vdr-stage__stagger-item {
+    animation: none !important;
+  }
+
+  .vdr-thumb-card:hover .vdr-thumb-card__img {
+    transform: none !important;
+  }
+}
+
+/* ======================================================== */
+/* Inline Month Calendar & Responsive Timing Grid (VDR)      */
+/* ======================================================== */
+.vdr-timing-grid {
+  display: grid;
+  grid-template-columns: minmax(300px, 1.18fr) minmax(260px, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.vdr-timing-arrival-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.vdr-timing-below {
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.vdr-cal {
+  background-color: #FAF8F5;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 0.95rem 1rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.vdr-cal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.vdr-cal__month-label {
+  font-family: var(--font-serif);
+  font-size: 1.22rem;
+  font-weight: 600;
+  color: var(--color-primary);
+  text-align: center;
+}
+
+.vdr-cal__nav-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background-color: #FFFFFF;
+  color: var(--color-primary);
+  font-size: 1.25rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.vdr-cal__nav-btn:hover:not(:disabled) {
+  background-color: #F7F4ED;
+  border-color: var(--color-secondary);
+}
+
+.vdr-cal__nav-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.vdr-cal__weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin-bottom: 0.35rem;
+}
+
+.vdr-cal__weekday {
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 0.25rem 0;
+}
+
+.vdr-cal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.28rem;
+}
+
+.vdr-cal__empty {
+  min-height: 44px;
+}
+
+.vdr-cal__day {
+  position: relative;
+  min-height: 44px;
+  width: 100%;
+  padding: 0.2rem 0.1rem;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background-color: #FFFFFF;
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.vdr-cal__day:hover:not(:disabled):not(.vdr-cal__day--selected) {
+  border-color: var(--color-secondary);
+  background-color: #FFFBF2;
+}
+
+.vdr-cal__day--past {
+  background-color: transparent;
+  color: #B4ACA0;
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.vdr-cal__day--today {
+  box-shadow: inset 0 0 0 1.5px #A58A5C;
+  font-weight: 700;
+}
+
+.vdr-cal__day--soldout {
+  background-color: #FFF5F5;
+  border-color: rgba(140, 59, 55, 0.35);
+  color: #8C3B37;
+}
+
+.vdr-cal__day--selected {
+  background-color: #C99A3B;
+  border-color: #49382B;
+  color: #161310;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(73, 56, 43, 0.24);
+}
+
+.vdr-cal__day--today.vdr-cal__day--selected {
+  box-shadow: 0 0 0 2px #49382B, inset 0 0 0 1.5px #FFFBF2;
+}
+
+.vdr-cal__day-num {
+  line-height: 1.1;
+}
+
+.vdr-cal__today-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background-color: #A58A5C;
+}
+
+.vdr-cal__day--selected .vdr-cal__today-dot {
+  background-color: #161310;
+}
+
+.vdr-cal__day-tag {
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.vdr-cal__day:focus-visible,
+.vdr-cal__nav-btn:focus-visible {
+  outline: 2.5px solid #49382B;
+  outline-offset: 2px;
+}
+
+.vdr-cal__summary {
+  margin-top: 0.85rem;
+  padding: 0.65rem 0.85rem;
+  background-color: #161310;
+  color: #F7F4ED;
+  border-radius: 6px;
+  border-left: 3px solid #E2B857;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+}
+
+.vdr-cal__summary strong {
+  color: #E2B857;
+  font-weight: 700;
+}
+
+.vdr-cal__tz-pill {
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #E8DFD0;
+  background-color: rgba(255, 255, 255, 0.08);
+  padding: 0.16rem 0.45rem;
+  border-radius: 4px;
+}
+
+.vdr-cal__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  margin-top: 0.6rem;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.vdr-cal__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.vdr-cal__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.vdr-cal__swatch--today {
+  background-color: #FFFFFF;
+  box-shadow: inset 0 0 0 1.5px #A58A5C;
+}
+
+.vdr-cal__swatch--selected {
+  background-color: #C99A3B;
+  border: 1px solid #49382B;
+}
+
+.vdr-cal__swatch--soldout {
+  background-color: #FFF5F5;
+  border: 1px solid #8C3B37;
+}
+
+@media (max-width: 819px) {
+  .vdr-timing-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.15rem;
+  }
+
+  .vdr-cal {
+    padding: 0.75rem 0.65rem;
+  }
+
+  .vdr-cal__grid,
+  .vdr-cal__weekdays {
+    gap: 0.2rem;
+  }
+
+  .vdr-cal__day,
+  .vdr-cal__empty {
+    min-height: 40px;
+    font-size: 0.84rem;
+  }
+}

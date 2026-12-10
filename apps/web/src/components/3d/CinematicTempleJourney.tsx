@@ -13,7 +13,7 @@ import {
   SWAMY_MODEL_PATH,
   FALLBACK_HERO_IMAGE
 } from './templeAssets';
-import { PROPERTY_PHONE_E164 } from '../../config/siteConfig';
+import { PROPERTY_CONTACT_PHONES, getWhatsappUrl } from '../../config/siteConfig';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -495,7 +495,7 @@ const TempleFallbackHero: React.FC<FallbackProps> = ({ onContinue }) => {
           </Link>
 
           <a
-            href={`tel:${PROPERTY_PHONE_E164}`}
+            href={PROPERTY_CONTACT_PHONES[0].telHref}
             className="btn btn-secondary"
             style={{
               padding: '0.85rem 1.5rem',
@@ -1105,7 +1105,7 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
                     📅 Book Room Below ↓
                   </button>
                   <a
-                    href="https://wa.me/918555085539?text=Namaste,%20I%20would%20like%20to%20inquire%20about%20temple%20accommodation."
+                    href={getWhatsappUrl('Namaste, I would like to inquire about temple accommodation at VDR.')}
                     target="_blank"
                     rel="noreferrer"
                     className="btn btn-secondary"

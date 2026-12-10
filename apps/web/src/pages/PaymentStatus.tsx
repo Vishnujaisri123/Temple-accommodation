@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { API_BASE } from '../utils/api';
-import { SITE_PHONE_DISPLAY, SITE_PHONE_TEL } from '../config/siteConfig';
+import {
+  getWhatsappUrl,
+  PROPERTY_CONTACT_PHONES,
+  PROPERTY_WHATSAPP_DISPLAY
+} from '../config/siteConfig';
+import { PrasadamHighlight } from '../components/common/PrasadamHighlight';
+import { downloadBookingPdf } from '../utils/bookingPdf';
 
 interface PaymentBookingDetails {
   bookingId: string;
@@ -14,10 +20,15 @@ interface PaymentBookingDetails {
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
   phonepeTransactionId?: string;
+  accommodationType?: 'PRIVATE_ROOM' | 'HALL';
   accommodationId?: {
     name?: string;
     type?: string;
   };
+  bedIds?: Array<{
+    _id: string;
+    bedNumber: number;
+  }>;
 }
 
 type ViewState =
@@ -47,6 +58,8 @@ const PaymentStatus: React.FC = () => {
 
   const [viewState, setViewState] = useState<ViewState>(() => (bookingId ? 'POLLING' : 'FAILED'));
   const [booking, setBooking] = useState<PaymentBookingDetails | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState('');
   const [errorDetail, setErrorDetail] = useState<string>(() =>
     bookingId ? '' : 'Missing booking reference ID in verification URL.'
   );
@@ -140,6 +153,33 @@ const PaymentStatus: React.FC = () => {
     };
   }, [bookingId, urlToken]);
 
+  const resolvedToken = (() => {
+    if (urlToken) return urlToken;
+    if (!bookingId || typeof window === 'undefined') return '';
+    try {
+      return window.sessionStorage.getItem(`booking_token_${bookingId}`) || '';
+    } catch {
+      return '';
+    }
+  })();
+
+  const handleDownloadPdf = async () => {
+    const idToUse = booking?.bookingId || bookingId;
+    if (!idToUse) return;
+    setDownloadingPdf(true);
+    setPdfError('');
+    try {
+      await downloadBookingPdf({
+        bookingId: idToUse,
+        token: resolvedToken || undefined
+      });
+    } catch (err: unknown) {
+      setPdfError(err instanceof Error ? err.message : 'Unable to download confirmed booking PDF.');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   const tokenQuery = urlToken ? `&token=${encodeURIComponent(urlToken)}` : '';
 
   return (
@@ -166,9 +206,35 @@ const PaymentStatus: React.FC = () => {
             <h1 style={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '2.1rem', color: '#15803D', margin: '0 0 0.75rem' }}>
               Reservation Confirmed
             </h1>
-            <p style={{ color: 'var(--text-muted)', lineHeight: 1.6, marginBottom: '1.75rem' }}>
+            <p style={{ color: 'var(--text-muted)', lineHeight: 1.6, marginBottom: '1.25rem' }}>
               Your stay is confirmed under reference <strong>{booking?.bookingId || bookingId}</strong>. Please carry original Government Photo ID at check-in.
             </p>
+            {booking && (
+              <div style={{ margin: '0 auto 1.35rem', textAlign: 'left' }}>
+                <PrasadamHighlight
+                  unit={booking.accommodationId?.name || booking.accommodationType || 'room-1'}
+                  mode="review"
+                  bookedBedCount={booking.bedIds?.length || 1}
+                  compact
+                />
+              </div>
+            )}
+            {pdfError && (
+              <div role="alert" style={{ marginBottom: '1rem', padding: '0.65rem 0.85rem', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C', borderRadius: 'var(--radius-sm)', fontSize: '0.84rem' }}>
+                {pdfError}
+              </div>
+            )}
+            <div style={{ marginBottom: '1.5rem' }}>
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={downloadingPdf}
+                className="btn-primary"
+                style={{ width: '100%', padding: '0.9rem 1.5rem', fontSize: '0.9rem' }}
+              >
+                {downloadingPdf ? 'Preparing Booking PDF...' : 'Download Booking PDF'}
+              </button>
+            </div>
           </div>
         )}
 
@@ -206,13 +272,26 @@ const PaymentStatus: React.FC = () => {
             <p style={{ color: 'var(--text-muted)', lineHeight: 1.65, marginBottom: '1.5rem' }}>
               Your payment for <strong>{booking?.bookingId || bookingId}</strong> succeeded after the 15-minute inventory hold expired. To prevent double-booking, the caretaker will either assign an available room/bed or initiate a refund review.
             </p>
-            <a
-              href={`tel:${SITE_PHONE_TEL}`}
-              className="btn-primary"
-              style={{ display: 'inline-block', textDecoration: 'none', marginBottom: '1.25rem' }}
-            >
-              Call for directions &amp; support ({SITE_PHONE_DISPLAY})
-            </a>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', marginBottom: '1.25rem', alignItems: 'center' }}>
+              {PROPERTY_CONTACT_PHONES.map((ph) => (
+                <a
+                  key={ph.e164}
+                  href={ph.telHref}
+                  className="btn-primary"
+                  style={{ display: 'inline-block', textDecoration: 'none' }}
+                >
+                  Call for directions ({ph.display})
+                </a>
+              ))}
+              <a
+                href={getWhatsappUrl('Namaste, my payment settled late and I need assistance with my VDR booking.')}
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: 'var(--status-confirmed)', fontWeight: 600, fontSize: '0.88rem' }}
+              >
+                WhatsApp Support ({PROPERTY_WHATSAPP_DISPLAY})
+              </a>
+            </div>
           </div>
         )}
 

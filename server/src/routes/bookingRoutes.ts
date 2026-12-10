@@ -13,11 +13,15 @@ import { noCachePrivateMiddleware } from '../middleware/httpsEnforcer';
 import {
   bookingCreationRateLimiter,
   scrapingProtectionRateLimiter,
-  statusLookupRateLimiter
+  statusLookupRateLimiter,
+  qrVerificationRateLimiter,
+  pdfDownloadRateLimiter
 } from '../middleware/rateLimiter';
 import { botProtectionMiddleware, honeypotMiddleware } from '../middleware/botProtection';
 import { antiScrapingMiddleware } from '../middleware/antiScrapingMiddleware';
 import { AvailabilityQuerySchema, PaymentSubmissionSchema } from '@vadapalli/validation';
+import { BookingPdfService } from '../services/BookingPdfService';
+import { getPrasadamInclusionText, PRASADAM_HEADING } from '../utils/accommodationOrder';
 
 const router = Router();
 
@@ -109,10 +113,17 @@ router.get(
       }
 
       if (isAuthorized) {
+        const sanitizedBooking = booking.toObject() as any;
+        if (
+          sanitizedBooking.bookingStatus !== 'CONFIRMED' ||
+          sanitizedBooking.paymentStatus !== 'VERIFIED'
+        ) {
+          delete sanitizedBooking.verificationToken;
+        }
         return res.json({
           success: true,
           isAuthorized: true,
-          data: booking
+          data: sanitizedBooking
         });
       }
 
@@ -162,15 +173,172 @@ router.get(
       return res.status(404).json({ success: false, message: 'No bookings found for the provided mobile number.' });
     }
 
+    const sanitizedPhoneBooking = booking.toObject() as any;
+    if (
+      sanitizedPhoneBooking.bookingStatus !== 'CONFIRMED' ||
+      sanitizedPhoneBooking.paymentStatus !== 'VERIFIED'
+    ) {
+      delete sanitizedPhoneBooking.verificationToken;
+    }
+
     return res.json({
       success: true,
       isAuthorized: true,
-      data: booking
+      data: sanitizedPhoneBooking
     });
   } catch (error: any) {
     handleServerError(res, error, 'Error fetching booking status.');
   }
 });
+
+// ----------------------------------------------------
+// 3A. PUBLIC TOKENIZED QR RESERVATION VERIFICATION
+// Reads current server status via unguessable random token.
+// Returns ONLY minimum public non-PII details; noindex & no-store.
+// ----------------------------------------------------
+router.get(
+  '/verify/:token',
+  noCachePrivateMiddleware,
+  qrVerificationRateLimiter,
+  scrapingProtectionRateLimiter,
+  async (req: Request, res: Response) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    try {
+      const token = String(req.params.token || '').trim();
+      if (!/^[A-Za-z0-9_-]{20,128}$/.test(token)) {
+        return res.status(404).json({
+          success: false,
+          valid: false,
+          status: 'INVALID',
+          statusLabel: 'Invalid Reservation Pass',
+          message: 'This QR verification code is invalid or no longer active.'
+        });
+      }
+
+      const booking = await Booking.findOne({ verificationToken: token })
+        .populate('accommodationId', 'name type')
+        .populate('bedIds', 'bedNumber');
+
+      if (!booking) {
+        return res.status(404).json({
+          success: false,
+          valid: false,
+          status: 'INVALID',
+          statusLabel: 'Invalid Reservation Pass',
+          message: 'No active booking record matches this QR verification token.'
+        });
+      }
+
+      const accObj =
+        booking.accommodationId && typeof booking.accommodationId === 'object'
+          ? (booking.accommodationId as unknown as { name?: string; type?: string })
+          : { type: booking.accommodationType };
+
+      const bedNumbers = Array.isArray(booking.bedIds)
+        ? booking.bedIds
+            .map((b: any) => (b && typeof b === 'object' && b.bedNumber ? b.bedNumber : null))
+            .filter((n): n is number => typeof n === 'number')
+            .sort((a, b) => a - b)
+        : [];
+
+      const isValid =
+        booking.bookingStatus === 'CONFIRMED' && booking.paymentStatus === 'VERIFIED';
+
+      let status: 'VALID' | 'CANCELLED' | 'PENDING_CONFIRMATION' | 'NOT_VALID' = 'NOT_VALID';
+      let statusLabel = 'Reservation Not Confirmed';
+
+      if (isValid) {
+        status = 'VALID';
+        statusLabel = 'Confirmed & Valid Reservation';
+      } else if (booking.bookingStatus === 'REJECTED') {
+        status = 'CANCELLED';
+        statusLabel = 'Cancelled / Invalidated Reservation';
+      } else if (
+        booking.bookingStatus === 'CONFIRMATION_PENDING' &&
+        booking.paymentStatus === 'VERIFIED'
+      ) {
+        status = 'PENDING_CONFIRMATION';
+        statusLabel = 'Paid — awaiting owner confirmation';
+      } else if (booking.bookingStatus === 'RECONCILIATION_REQUIRED') {
+        status = 'NOT_VALID';
+        statusLabel = 'Awaiting Owner Reconciliation';
+      }
+
+      const bedCountForPrasadam =
+        booking.accommodationType === 'HALL' ? Math.max(1, bedNumbers.length || 1) : 1;
+      const prasadam = getPrasadamInclusionText(accObj, bedCountForPrasadam);
+
+      return res.json({
+        success: true,
+        valid: isValid,
+        status,
+        statusLabel,
+        data: {
+          bookingId: booking.bookingId,
+          bookingStatus: booking.bookingStatus,
+          accommodationName:
+            accObj?.name ||
+            (booking.accommodationType === 'HALL' ? 'Devotee Community Hall' : 'Private Room'),
+          accommodationType: booking.accommodationType,
+          bedNumbers,
+          checkIn: booking.checkIn,
+          checkOut: booking.checkOut,
+          prasadamHeading: PRASADAM_HEADING,
+          prasadamText: prasadam.stayText
+        }
+      });
+    } catch (error: any) {
+      handleServerError(res, error, 'Error verifying booking token.');
+    }
+  }
+);
+
+// ----------------------------------------------------
+// 3B. DOWNLOAD CONFIRMED BOOKING PDF (Protected by guest verification or owner login)
+// Issued ONLY after payment is VERIFIED and booking is CONFIRMED by owner.
+// ----------------------------------------------------
+router.get(
+  '/:id/pdf',
+  noCachePrivateMiddleware,
+  pdfDownloadRateLimiter,
+  scrapingProtectionRateLimiter,
+  requireBookingOwnership,
+  async (req: BookingAuthorizedRequest, res: Response) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    try {
+      const booking = await Booking.findById(req.booking!._id)
+        .populate('accommodationId', 'name type pricePerDay')
+        .populate('bedIds', 'bedNumber pricePerDay');
+
+      if (!booking) {
+        return res.status(404).json({ success: false, message: 'Booking not found.' });
+      }
+
+      if (booking.bookingStatus === 'CONFIRMATION_PENDING' && booking.paymentStatus === 'VERIFIED') {
+        return res.status(403).json({
+          success: false,
+          message: 'Paid — awaiting owner confirmation. Confirmed booking PDF will be available after owner approval.'
+        });
+      }
+
+      if (booking.bookingStatus !== 'CONFIRMED' || booking.paymentStatus !== 'VERIFIED') {
+        return res.status(403).json({
+          success: false,
+          message: 'Confirmed booking PDF can only be downloaded for owner-confirmed, payment-verified stays.'
+        });
+      }
+
+      const { buffer, filename } = await BookingPdfService.generateConfirmedVoucherPdf(booking);
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Length', String(buffer.length));
+      return res.send(buffer);
+    } catch (error: any) {
+      handleServerError(res, error, 'Error generating booking confirmation PDF.');
+    }
+  }
+);
 
 // Unused import reference check: retain maskCustomerPII export compatibility cleanly
 void maskCustomerPII;

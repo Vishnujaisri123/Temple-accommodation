@@ -12,6 +12,7 @@ import RoomDetails from './pages/RoomDetails';
 import Booking from './pages/Booking';
 import BookingStatus from './pages/BookingStatus';
 import PaymentStatus from './pages/PaymentStatus';
+import VerifyReservation from './pages/VerifyReservation';
 import Contact from './pages/Contact';
 import OwnerDashboard from './components/dashboard/OwnerDashboard';
 
@@ -48,6 +49,10 @@ const AppContent = () => {
             <Route path="/book/:id" element={<Booking />} />
             <Route path="/payment/status" element={<PaymentStatus />} />
             <Route path="/status" element={<BookingStatus />} />
+            <Route path="/verify/:token" element={<VerifyReservation />} />
+            <Route path="/verify" element={<VerifyReservation />} />
+            <Route path="/reset-password" element={<Home />} />
+            <Route path="/verify-email" element={<Home />} />
             <Route path="/contact" element={<Contact />} />
             
             {/* Quick route to toggle owner dashboard if logged in */}

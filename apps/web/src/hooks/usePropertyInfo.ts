@@ -2,16 +2,23 @@ import { useState, useEffect } from 'react';
 import { API_BASE } from '../utils/api';
 import {
   getDefaultMapUrl,
+  normalizeWhatsappDigits,
+  parseContactPhones,
+  PROPERTY_CONTACT_PHONES,
   PROPERTY_PHONE_DISPLAY,
   PROPERTY_PHONE_E164,
-  PROPERTY_WHATSAPP_NUMBER
+  PROPERTY_WHATSAPP_DISPLAY,
+  PROPERTY_WHATSAPP_NUMBER,
+  type ContactPhone
 } from '../config/siteConfig';
 
 export interface PublicPropertyInfo {
   propertyName: string;
   phoneDisplay: string;
   phoneTel: string;
+  phones: ContactPhone[];
   whatsappNumber: string;
+  whatsappDisplay: string;
   address: string;
   mapUrl: string;
 }
@@ -20,8 +27,10 @@ const DEFAULT_INFO: PublicPropertyInfo = {
   propertyName: 'VDR — Venkata Durga Rooms',
   phoneDisplay: PROPERTY_PHONE_DISPLAY,
   phoneTel: PROPERTY_PHONE_E164,
+  phones: [...PROPERTY_CONTACT_PHONES],
   whatsappNumber: PROPERTY_WHATSAPP_NUMBER,
-  address: 'Temple Car Street, Vadapalli, Dr. B.R. Ambedkar Konaseema District, Andhra Pradesh 533237',
+  whatsappDisplay: PROPERTY_WHATSAPP_DISPLAY,
+  address: 'Temple Car Street, 200m from Sri Venkateswara Swamy Temple, Vadapalli, Dr. B.R. Ambedkar Konaseema District, Andhra Pradesh 533237',
   mapUrl: getDefaultMapUrl()
 };
 
@@ -33,8 +42,8 @@ export const usePropertyInfo = (): PublicPropertyInfo => {
     const timer = window.setTimeout(() => controller.abort(), 3000);
 
     fetch(`${API_BASE}/accommodations/public-settings`, { signal: controller.signal })
-      .then(res => res.json())
-      .then(data => {
+      .then((res) => res.json())
+      .then((data) => {
         if (data?.success && data.data) {
           const d = data.data;
           const envMapUrl = import.meta.env.VITE_PROPERTY_MAP_URL;
@@ -47,18 +56,20 @@ export const usePropertyInfo = (): PublicPropertyInfo => {
               ? d.mapUrl
               : DEFAULT_INFO.mapUrl;
 
-          const rawPhone = typeof d.phone === 'string' && d.phone.trim() ? d.phone.trim() : DEFAULT_INFO.phoneDisplay;
-          const cleanDigits = rawPhone.replace(/\D/g, '');
-          const phoneTel = cleanDigits.length >= 10 ? `+${cleanDigits.startsWith('91') ? cleanDigits : '91' + cleanDigits}` : DEFAULT_INFO.phoneTel;
-
-          const rawWa = typeof d.whatsapp === 'string' && d.whatsapp.trim() ? d.whatsapp.replace(/\D/g, '') : DEFAULT_INFO.whatsappNumber;
-          const whatsappNumber = rawWa.length >= 10 ? (rawWa.startsWith('91') ? rawWa : `91${rawWa}`) : DEFAULT_INFO.whatsappNumber;
+          const phones = parseContactPhones(typeof d.phone === 'string' ? d.phone : undefined);
+          const whatsappNumber = normalizeWhatsappDigits(
+            typeof d.whatsapp === 'string' ? d.whatsapp : undefined
+          );
+          const wa10 = whatsappNumber.slice(-10);
+          const whatsappDisplay = `+91 ${wa10.slice(0, 5)} ${wa10.slice(5)}`;
 
           setInfo({
             propertyName: d.propertyName || DEFAULT_INFO.propertyName,
-            phoneDisplay: rawPhone,
-            phoneTel,
+            phoneDisplay: phones[0].display,
+            phoneTel: phones[0].e164,
+            phones,
             whatsappNumber,
+            whatsappDisplay,
             address: d.address || DEFAULT_INFO.address,
             mapUrl: resolvedMapUrl
           });

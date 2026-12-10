@@ -9,6 +9,7 @@ import {
 import type { TimeSlot } from '../../utils/dateTime';
 import { API_BASE } from '../../utils/api';
 import type { AccommodationItem } from '../../data/accommodations';
+import { InlineMonthCalendar } from './InlineMonthCalendar';
 
 export interface AvailabilityData {
   selectedCheckIn: string;
@@ -63,6 +64,7 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
   const [availability, setAvailability] = useState<AvailabilityData | null>(null);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
+  const [confirmedSoldOutMap, setConfirmedSoldOutMap] = useState<Record<string, boolean>>({});
 
   // 1. Dynamic Available Time Slots calculation in Asia/Kolkata
   const availableSlots: TimeSlot[] = useMemo(() => {
@@ -144,6 +146,17 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
               ? data.data
               : undefined
           };
+          const unavailableForFilter =
+            accommodationTypeFilter === 'PRIVATE_ROOM'
+              ? Boolean(combined.privateRooms?.isFull)
+              : accommodationTypeFilter === 'HALL'
+                ? Boolean(combined.hall?.isFull)
+                : Boolean(combined.allUnavailable);
+          const selectionKey = `${checkInDate}|${effectiveCheckInTime}|${durationHours}|${accommodationTypeFilter}`;
+          setConfirmedSoldOutMap((prev) => ({
+            ...prev,
+            [selectionKey]: unavailableForFilter
+          }));
           setAvailability(combined);
           setAvailabilityError(null);
           onAvailabilityChange?.(combined);
@@ -178,11 +191,47 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
       window.clearTimeout(timer);
       window.clearTimeout(timeoutId);
     };
-  }, [checkInIso, checkOutIso, retryCounter, onAvailabilityChange, onAvailabilityStateChange]);
+  }, [
+    checkInDate,
+    effectiveCheckInTime,
+    durationHours,
+    accommodationTypeFilter,
+    checkInIso,
+    checkOutIso,
+    retryCounter,
+    onAvailabilityChange,
+    onAvailabilityStateChange
+  ]);
 
   const handleRetry = useCallback(() => {
     setRetryCounter(c => c + 1);
   }, []);
+
+  const handleSelectDate = useCallback(
+    (nextDate: string) => {
+      onCheckInDateChange(nextDate);
+      if (checkInTime) {
+        const nextSlots = getAvailableTimeSlots(nextDate);
+        if (!nextSlots.some((s) => s.time === checkInTime)) {
+          onCheckInTimeChange('');
+        }
+      }
+    },
+    [checkInTime, onCheckInDateChange, onCheckInTimeChange]
+  );
+
+  const soldOutDatesForCurrentSelection = useMemo(() => {
+    const out = new Set<string>();
+    if (!effectiveCheckInTime) return out;
+    const suffix = `|${effectiveCheckInTime}|${durationHours}|${accommodationTypeFilter}`;
+    for (const [key, isFull] of Object.entries(confirmedSoldOutMap)) {
+      if (isFull && key.endsWith(suffix)) {
+        const datePart = key.slice(0, key.indexOf('|'));
+        if (datePart) out.add(datePart);
+      }
+    }
+    return out;
+  }, [confirmedSoldOutMap, effectiveCheckInTime, durationHours, accommodationTypeFilter]);
 
   const isToday = checkInDate === todayKolkata;
 
@@ -199,105 +248,132 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {/* Date, Time & Duration Selection Grid */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-          gap: '1.25rem',
-          alignItems: 'flex-start'
-        }}
-      >
-        {/* 1. Date Picker (Blocks past dates dynamically) */}
+      {/* Row 1: Inline Always-Open Calendar + Desktop-Beside / Mobile-Below Arrival Slots */}
+      <div className="vdr-timing-grid">
+        {/* 1. Always-open 7-column Inline Month Calendar */}
         <div>
-          <label
-            htmlFor="stay-checkin-date"
+          <div
+            id="stay-checkin-calendar-label"
             style={{
               display: 'block',
               fontSize: '0.8rem',
               letterSpacing: '0.08em',
               textTransform: 'uppercase',
-              fontWeight: 500,
+              fontWeight: 600,
               color: 'var(--text-main)',
-              marginBottom: '0.45rem'
+              marginBottom: '0.5rem'
             }}
           >
             Check-in Date <span style={{ color: 'var(--status-rejected)' }}>*</span>
-          </label>
-          <input
-            id="stay-checkin-date"
-            type="date"
-            min={todayKolkata}
-            value={checkInDate}
-            onChange={(e) => onCheckInDateChange(e.target.value)}
-            className="input-field"
-            required
-            style={{
-              width: '100%',
-              padding: '0.75rem',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border-color)',
-              fontSize: '0.92rem'
-            }}
+          </div>
+
+          <InlineMonthCalendar
+            selectedDate={checkInDate}
+            todayKolkata={todayKolkata}
+            onSelectDate={handleSelectDate}
+            soldOutDates={soldOutDatesForCurrentSelection}
           />
-          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.35rem' }}>
-            {isToday ? 'Today (Asia/Kolkata)' : checkInDate ? formatKolkataDate(checkInDate) : 'Select today or future date'}
-          </span>
         </div>
 
-        {/* 2. Time Slot Dropdown (Starts 12:00 AM, filters past times for today) */}
-        <div>
-          <label
-            htmlFor="stay-arrival-time"
-            style={{
-              display: 'block',
-              fontSize: '0.8rem',
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              fontWeight: 500,
-              color: 'var(--text-main)',
-              marginBottom: '0.45rem'
-            }}
-          >
-            Arrival Time (IST) <span style={{ color: 'var(--status-rejected)' }}>*</span>
-          </label>
-          <select
-            id="stay-arrival-time"
-            value={effectiveCheckInTime}
-            onChange={(e) => onCheckInTimeChange(e.target.value)}
-            disabled={!checkInDate || availableSlots.length === 0}
-            className="input-field"
-            required
-            style={{
-              width: '100%',
-              padding: '0.75rem',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border-color)',
-              fontSize: '0.92rem',
-              backgroundColor: !checkInDate || availableSlots.length === 0 ? 'var(--bg-sandstone-light)' : '#FFFFFF'
-            }}
-          >
-            <option value="">
-              {!checkInDate
-                ? 'Select date first'
-                : availableSlots.length === 0
-                ? 'No future slots remaining today'
-                : 'Select arrival time'}
-            </option>
-            {availableSlots.map((slot) => (
-              <option key={slot.time} value={slot.time}>
-                {slot.label}
+        {/* 2. Arrival Time Slots (Beside calendar on desktop, directly below on mobile) */}
+        <div className="vdr-timing-arrival-col">
+          <div>
+            <label
+              htmlFor="stay-arrival-time"
+              style={{
+                display: 'block',
+                fontSize: '0.8rem',
+                letterSpacing: '0.08em',
+                textTransform: 'uppercase',
+                fontWeight: 600,
+                color: 'var(--text-main)',
+                marginBottom: '0.5rem'
+              }}
+            >
+              Arrival Time (IST) <span style={{ color: 'var(--status-rejected)' }}>*</span>
+            </label>
+            <select
+              id="stay-arrival-time"
+              value={effectiveCheckInTime}
+              onChange={(e) => onCheckInTimeChange(e.target.value)}
+              disabled={!checkInDate || availableSlots.length === 0}
+              className="input-field"
+              required
+              style={{
+                width: '100%',
+                padding: '0.78rem',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--border-color)',
+                fontSize: '0.94rem',
+                backgroundColor:
+                  !checkInDate || availableSlots.length === 0 ? 'var(--bg-sandstone-light)' : '#FFFFFF'
+              }}
+            >
+              <option value="">
+                {!checkInDate
+                  ? 'Select a calendar date first'
+                  : availableSlots.length === 0
+                    ? 'No future slots remaining today'
+                    : 'Select arrival time'}
               </option>
-            ))}
-          </select>
-          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.35rem' }}>
-            {isToday
-              ? 'Showing upcoming Asia/Kolkata slots for today'
-              : 'All 30-min arrival slots (12:00 AM – 11:30 PM IST)'}
-          </span>
-        </div>
+              {availableSlots.map((slot) => (
+                <option key={slot.time} value={slot.time}>
+                  {slot.label}
+                </option>
+              ))}
+            </select>
+            <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.4rem', lineHeight: 1.45 }}>
+              {!checkInDate
+                ? 'Choose any available date on the calendar to unlock 30-minute IST arrival slots.'
+                : isToday
+                  ? 'Showing upcoming Asia/Kolkata slots for today (past times hidden).'
+                  : 'All 30-minute arrival slots (12:00 AM – 11:30 PM IST) available.'}
+            </span>
+          </div>
 
-        {/* 3. Duration Selector (12-hour intervals) */}
+          {/* Calculated Check-In & Check-Out Window Box */}
+          {computedIso ? (
+            <div
+              style={{
+                backgroundColor: 'var(--bg-sandstone-light)',
+                border: '1px solid var(--border-color)',
+                borderLeft: '3px solid #A58A5C',
+                borderRadius: 'var(--radius-sm)',
+                padding: '0.9rem 1.05rem',
+                fontSize: '0.84rem',
+                color: 'var(--text-main)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.4rem'
+              }}
+            >
+              <div>
+                <strong>Check-in:</strong> {formatKolkataDate(computedIso.inDate)}, {formatKolkataTime(computedIso.inDate)} IST
+              </div>
+              <div>
+                <strong>Check-out:</strong> {formatKolkataDate(computedIso.outDate)}, {formatKolkataTime(computedIso.outDate)} IST ({durationHours}h)
+              </div>
+            </div>
+          ) : (
+            <div
+              style={{
+                backgroundColor: '#FAF8F5',
+                border: '1px dashed var(--border-color)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '0.9rem 1.05rem',
+                fontSize: '0.82rem',
+                color: 'var(--text-muted)',
+                lineHeight: 1.5
+              }}
+            >
+              Select both a check-in date and an IST arrival slot to calculate exact checkout time and check live room availability.
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Row 2: Stay Duration & Availability Status directly below calendar */}
+      <div className="vdr-timing-below">
         <div>
           <label
             htmlFor="stay-duration"
@@ -306,7 +382,7 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
               fontSize: '0.8rem',
               letterSpacing: '0.08em',
               textTransform: 'uppercase',
-              fontWeight: 500,
+              fontWeight: 600,
               color: 'var(--text-main)',
               marginBottom: '0.45rem'
             }}
@@ -320,10 +396,10 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
             className="input-field"
             style={{
               width: '100%',
-              padding: '0.75rem',
+              padding: '0.78rem',
               borderRadius: 'var(--radius-sm)',
               border: '1px solid var(--border-color)',
-              fontSize: '0.92rem'
+              fontSize: '0.94rem'
             }}
           >
             <option value={12}>12 Hours (Half Day Darshan)</option>
@@ -333,36 +409,10 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
             <option value={72}>72 Hours (3 Full Days)</option>
           </select>
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.35rem' }}>
-            Billed in 12-hour darshan intervals
+            Billed in 12-hour darshan intervals; full-stay overlap is checked live in Asia/Kolkata.
           </span>
         </div>
       </div>
-
-      {/* Calculated Check-Out Summary */}
-      {computedIso && (
-        <div
-          style={{
-            backgroundColor: 'var(--bg-sandstone-light)',
-            border: '1px solid var(--border-color)',
-            borderRadius: 'var(--radius-sm)',
-            padding: '0.75rem 1.25rem',
-            fontSize: '0.84rem',
-            color: 'var(--text-main)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '0.75rem'
-          }}
-        >
-          <div>
-            <strong>Check-in:</strong> {formatKolkataDate(computedIso.inDate)}, {formatKolkataTime(computedIso.inDate)} IST
-          </div>
-          <div>
-            <strong>Check-out:</strong> {formatKolkataDate(computedIso.outDate)}, {formatKolkataTime(computedIso.outDate)} IST ({durationHours}h)
-          </div>
-        </div>
-      )}
 
       {/* Availability Loading State */}
       {loadingAvailability && (
@@ -425,10 +475,10 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
               }}
             >
               <div style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--color-primary)', marginBottom: '0.35rem' }}>
-                Private Suites (Room 1 &amp; Room 2)
+                Private Rooms (Room 1, Room 2 &amp; Room 3 Mini)
               </div>
               <div style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.5 }}>
-                <div>Total: {availability.privateRooms.total} suites</div>
+                <div>Total: {availability.privateRooms.total} rooms</div>
                 <div>Reserved for stay: {availability.privateRooms.booked}</div>
                 <div style={{ fontWeight: 600, color: availability.privateRooms.available > 0 ? 'var(--status-confirmed)' : 'var(--status-rejected)' }}>
                   {availability.privateRooms.available > 0

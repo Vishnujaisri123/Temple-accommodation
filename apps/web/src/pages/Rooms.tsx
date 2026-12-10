@@ -1,12 +1,20 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { DEFAULT_ACCOMMODATIONS } from '../data/accommodations';
-import type { AccommodationItem } from '../data/accommodations';
-import { API_BASE } from '../utils/api';
 import {
-  DateTimeAvailabilitySelector
-} from '../components/booking/DateTimeAvailabilitySelector';
+  DEFAULT_ACCOMMODATIONS,
+  getUnitPhotoSet,
+  resolveUnitSlug,
+  sortAccommodationsCanonical,
+  type AccommodationItem
+} from '../data/accommodations';
+import { API_BASE } from '../utils/api';
+import { DateTimeAvailabilitySelector } from '../components/booking/DateTimeAvailabilitySelector';
 import type { AvailabilityData } from '../components/booking/DateTimeAvailabilitySelector';
+import {
+  TimedAccommodationCards,
+  type UnitAvailabilityStatus
+} from '../components/rooms/TimedAccommodationCards';
+import { PrasadamHighlight } from '../components/common/PrasadamHighlight';
 import {
   parseFiltersFromSearchParams,
   saveNonPersonalFilters,
@@ -24,7 +32,9 @@ const Rooms: React.FC = () => {
   const [checkInDate, setCheckInDate] = useState<string>(initialFilters.checkInDate);
   const [checkInTime, setCheckInTime] = useState<string>(initialFilters.checkInTime);
   const [durationHours, setDurationHours] = useState<number>(initialFilters.durationHours);
-  const [accommodationFilter, setAccommodationFilter] = useState<AccommodationPreference>(initialFilters.accommodationType);
+  const [accommodationFilter, setAccommodationFilter] = useState<AccommodationPreference>(
+    initialFilters.accommodationType
+  );
 
   const [liveAvailability, setLiveAvailability] = useState<AvailabilityData | null>(null);
   const [availabilityState, setAvailabilityState] = useState<{ loading: boolean; error: string | null }>({
@@ -42,7 +52,7 @@ const Rooms: React.FC = () => {
     [checkInDate, checkInTime, durationHours, accommodationFilter]
   );
 
-  // Preserve non-personal filters in sessionStorage AND query params across reload & back navigation
+  // Preserve non-personal filters in sessionStorage AND query params across reload & Back nav
   useEffect(() => {
     saveNonPersonalFilters(activeFilters);
     const nextQs = buildFilterQueryString(activeFilters);
@@ -57,10 +67,10 @@ const Rooms: React.FC = () => {
     const timeoutId = window.setTimeout(() => controller.abort(), 5000);
 
     fetch(`${API_BASE}/accommodations`, { signal: controller.signal })
-      .then(res => res.json())
-      .then(data => {
+      .then((res) => res.json())
+      .then((data) => {
         if (data.success && Array.isArray(data.data) && data.data.length > 0) {
-          setAccommodations(data.data);
+          setAccommodations(sortAccommodationsCanonical(data.data as AccommodationItem[]));
         }
       })
       .catch(() => {
@@ -77,27 +87,31 @@ const Rooms: React.FC = () => {
   }, []);
 
   const displayedAccommodations = useMemo(() => {
-    if (accommodationFilter === 'ALL') return accommodations;
-    return accommodations.filter(a => a.type === accommodationFilter);
+    const sorted = sortAccommodationsCanonical(accommodations);
+    if (accommodationFilter === 'ALL') return sorted;
+    return sorted.filter((a) => a.type === accommodationFilter);
   }, [accommodations, accommodationFilter]);
 
   const hasSelectedStayWindow = Boolean(checkInDate && checkInTime);
 
-  const getUnitStatus = (acc: AccommodationItem) => {
+  const getUnitStatus = (acc: AccommodationItem): UnitAvailabilityStatus => {
+    const defaultHallBeds =
+      DEFAULT_ACCOMMODATIONS.find((a) => a.type === 'HALL')?.beds || [];
+
     if (!hasSelectedStayWindow) {
       return {
-        state: 'PROMPT' as const,
+        state: 'PROMPT',
         label: 'Select Check-in Date & Time Above',
         color: 'var(--text-muted)',
         bg: 'var(--bg-sandstone-light)',
         border: 'var(--border-color)',
-        beds: acc.beds || DEFAULT_ACCOMMODATIONS[2].beds || []
+        beds: acc.beds || defaultHallBeds
       };
     }
 
     if (availabilityState.loading) {
       return {
-        state: 'LOADING' as const,
+        state: 'LOADING',
         label: 'Checking availability...',
         color: 'var(--color-primary)',
         bg: 'var(--bg-sandstone-light)',
@@ -108,7 +122,7 @@ const Rooms: React.FC = () => {
 
     if (availabilityState.error) {
       return {
-        state: 'ERROR' as const,
+        state: 'ERROR',
         label: 'Availability Check Failed — Retry Above',
         color: 'var(--status-rejected)',
         bg: '#FFF5F5',
@@ -119,7 +133,7 @@ const Rooms: React.FC = () => {
 
     if (liveAvailability) {
       const matchedUnit = liveAvailability.accommodations?.find(
-        item =>
+        (item) =>
           item._id === acc._id ||
           getCanonicalAccommodationSlug(item) === getCanonicalAccommodationSlug(acc)
       );
@@ -130,7 +144,7 @@ const Rooms: React.FC = () => {
           : liveAvailability.privateRooms.availableIds.includes(acc._id);
         return isAvailable
           ? {
-              state: 'AVAILABLE' as const,
+              state: 'AVAILABLE',
               label: `Available for Selected Stay (${durationHours}h IST)`,
               color: 'var(--status-confirmed)',
               bg: '#F0FDF4',
@@ -138,7 +152,7 @@ const Rooms: React.FC = () => {
               beds: []
             }
           : {
-              state: 'UNAVAILABLE' as const,
+              state: 'UNAVAILABLE',
               label: 'Unavailable for Selected Dates',
               color: 'var(--status-rejected)',
               bg: '#FFF5F5',
@@ -151,15 +165,15 @@ const Rooms: React.FC = () => {
       const beds =
         matchedUnit?.beds && matchedUnit.beds.length > 0
           ? matchedUnit.beds
-          : (DEFAULT_ACCOMMODATIONS[2].beds || []).map((b, idx) => ({
+          : defaultHallBeds.map((b, idx) => ({
               ...b,
               available: idx < liveAvailability.hall.available
             }));
 
-      const freeCount = beds.filter(b => b.available).length;
+      const freeCount = beds.filter((b) => b.available).length;
       return freeCount > 0
         ? {
-            state: 'AVAILABLE' as const,
+            state: 'AVAILABLE',
             label: `Available — ${freeCount} of ${beds.length} Beds Open`,
             color: 'var(--status-confirmed)',
             bg: '#F0FDF4',
@@ -167,7 +181,7 @@ const Rooms: React.FC = () => {
             beds
           }
         : {
-            state: 'UNAVAILABLE' as const,
+            state: 'UNAVAILABLE',
             label: 'Unavailable — All 5 Hall Beds Booked',
             color: 'var(--status-rejected)',
             bg: '#FFF5F5',
@@ -177,7 +191,7 @@ const Rooms: React.FC = () => {
     }
 
     return {
-      state: 'PROMPT' as const,
+      state: 'PROMPT',
       label: 'Select Check-in Date & Time Above',
       color: 'var(--text-muted)',
       bg: 'var(--bg-sandstone-light)',
@@ -187,15 +201,36 @@ const Rooms: React.FC = () => {
   };
 
   return (
-    <section className="animate-fade-in" style={{ padding: '4.5rem 1.5rem 6rem 1.5rem', maxWidth: '1240px', margin: '0 auto' }}>
+    <section
+      className="animate-fade-in"
+      style={{ padding: '4.5rem 1.5rem 6rem 1.5rem', maxWidth: '1240px', margin: '0 auto' }}
+    >
       <div style={{ textAlign: 'center', marginBottom: '3.5rem' }}>
         <span className="editorial-eyebrow">The Residences</span>
-        <h1 style={{ fontSize: 'clamp(2.2rem, 4vw, 3.2rem)', color: 'var(--color-primary)', margin: '0.4rem 0 1rem 0', fontWeight: 500 }}>
+        <h1
+          style={{
+            fontSize: 'clamp(2.2rem, 4vw, 3.2rem)',
+            color: 'var(--color-primary)',
+            margin: '0.4rem 0 1rem 0',
+            fontWeight: 500
+          }}
+        >
           Vadapalli Rooms &amp; Sanctuary Accommodations
         </h1>
-        <div className="luxury-divider"><span>❖</span></div>
-        <p style={{ fontSize: '1.05rem', color: 'var(--text-muted)', maxWidth: '680px', margin: '0 auto', lineHeight: 1.75, fontWeight: 300 }}>
-          Authentic Vadapalli accommodation located 200 meters from Sri Venkateswara Swamy Temple. Compare verified Room 1, Room 2, and Devotee Community Hall availability for your exact 12-hour darshan stay in Asia/Kolkata time.
+        <div className="luxury-divider">
+          <span>❖</span>
+        </div>
+        <p
+          style={{
+            fontSize: '1.05rem',
+            color: 'var(--text-muted)',
+            maxWidth: '700px',
+            margin: '0 auto',
+            lineHeight: 1.75,
+            fontWeight: 300
+          }}
+        >
+          Authentic Vadapalli accommodation 200 meters from Sri Venkateswara Swamy Temple. Compare live availability for Room 1, Room 2, Room 3 (Mini), and the 5-Bed Devotee Community Hall in Asia/Kolkata time.
         </p>
       </div>
 
@@ -203,16 +238,32 @@ const Rooms: React.FC = () => {
       <div
         className="card"
         style={{
-          padding: '2rem',
+          padding: 'clamp(1rem, 3.2vw, 2rem)',
           marginBottom: '3.25rem',
           backgroundColor: '#FFFFFF',
           border: '1px solid var(--border-color)'
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '1rem',
+            marginBottom: '1.25rem'
+          }}
+        >
           <div>
             <span className="editorial-eyebrow">Live Stay Filter</span>
-            <h2 style={{ fontSize: '1.35rem', color: 'var(--color-primary)', margin: '0.25rem 0 0 0', fontWeight: 500 }}>
+            <h2
+              style={{
+                fontSize: '1.35rem',
+                color: 'var(--color-primary)',
+                margin: '0.25rem 0 0 0',
+                fontWeight: 500
+              }}
+            >
               Check Stay Availability (Asia/Kolkata)
             </h2>
           </div>
@@ -220,16 +271,18 @@ const Rooms: React.FC = () => {
           <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
             {(
               [
-                { key: 'ALL', label: 'All Units (3)' },
-                { key: 'PRIVATE_ROOM', label: 'Private Rooms (₹1,000)' },
+                { key: 'ALL', label: `All Units (${accommodations.length})` },
+                { key: 'PRIVATE_ROOM', label: 'Private Rooms (₹700–₹1,000)' },
                 { key: 'HALL', label: 'Community Hall (₹300/bed)' }
               ] as const
-            ).map(tab => (
+            ).map((tab) => (
               <button
                 key={tab.key}
                 type="button"
                 onClick={() => setAccommodationFilter(tab.key)}
-                className={accommodationFilter === tab.key ? 'btn btn-primary' : 'btn btn-secondary'}
+                className={
+                  accommodationFilter === tab.key ? 'btn btn-primary' : 'btn btn-secondary'
+                }
                 style={{ padding: '0.42rem 0.9rem', fontSize: '0.74rem' }}
               >
                 {tab.label}
@@ -251,155 +304,244 @@ const Rooms: React.FC = () => {
         />
       </div>
 
-      {/* Accommodation Result Cards */}
-      <div className="grid-auto-fit">
-        {displayedAccommodations.map((acc) => {
-          const isHall = acc.type === 'HALL';
-          const canonicalSlug = getCanonicalAccommodationSlug(acc);
-          const bookingHref = getCanonicalBookingPath(acc, activeFilters);
-          const unitStatus = getUnitStatus(acc);
-          const photoSrc = acc.images?.[0] || (canonicalSlug === 'room-2' ? '/venkateshwara_bg.png' : '/hero-bg.jpg');
+      {/* Full-Section Room Photo Reveal Showcase */}
+      <TimedAccommodationCards
+        accommodations={displayedAccommodations}
+        activeFilters={activeFilters}
+        getUnitStatus={getUnitStatus}
+        showAvailabilityStatus
+        hasSelectedStayWindow={hasSelectedStayWindow}
+        hasLiveAvailability={Boolean(liveAvailability)}
+        variant="contained"
+      />
 
-          return (
-            <article
-              key={acc._id}
-              className={`card ${isHall ? 'card-gold-accent' : 'card-primary-accent'}`}
-              style={{ display: 'flex', flexDirection: 'column' }}
-            >
-              <img
-                src={photoSrc}
-                alt={`${acc.name} — Vadapalli temple accommodation 200m from Sri Venkateswara Swamy Temple`}
-                loading="lazy"
+      {/* Side-by-Side Unit Cards with Price, Free Prasadam & Booking CTAs */}
+      <div style={{ marginTop: '3.25rem' }}>
+        <div style={{ marginBottom: '1.5rem' }}>
+          <span className="editorial-eyebrow">Compare All Units</span>
+          <h2
+            style={{
+              fontSize: 'clamp(1.6rem, 2.8vw, 2.15rem)',
+              color: 'var(--color-primary)',
+              margin: '0.3rem 0 0 0',
+              fontWeight: 500
+            }}
+          >
+            Rooms &amp; Hall Overview
+          </h2>
+        </div>
+
+        <div
+          data-testid="rooms-overview-grid"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))',
+            gap: '1.5rem',
+            alignItems: 'stretch'
+          }}
+        >
+          {displayedAccommodations.map((acc) => {
+            const slug = resolveUnitSlug(acc);
+            const photo = getUnitPhotoSet(acc).primary;
+            const unitStatus = getUnitStatus(acc);
+            const isHall = acc.type === 'HALL';
+            const isMini = slug === 'room-3';
+            const isUnavailable = unitStatus.state === 'UNAVAILABLE';
+            const bookingHref = getCanonicalBookingPath(acc, activeFilters);
+
+            const capacityText = isHall
+              ? 'Up to 5 Individual Beds'
+              : isMini
+                ? `Max ${acc.capacity.adults} Adults`
+                : `Max ${acc.capacity.adults} Adults + ${acc.capacity.children} Children (<15)`;
+
+            return (
+              <article
+                key={acc._id}
+                data-testid={`room-card-${slug}`}
+                className="card"
                 style={{
-                  width: '100%',
-                  height: '200px',
-                  objectFit: 'cover',
-                  borderBottom: '1px solid var(--border-color)'
+                  display: 'flex',
+                  flexDirection: 'column',
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-sm)',
+                  overflow: 'hidden'
                 }}
-              />
-
-              <div style={{ padding: '2rem', flex: 1, display: 'flex', flexDirection: 'column' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.85rem', gap: '0.75rem' }}>
-                  <div>
-                    <span style={{ fontSize: '0.72rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: isHall ? 'var(--color-secondary)' : 'var(--color-olive)', fontWeight: 500 }}>
-                      {isHall ? 'Community Lodging' : 'Private Suite'}
-                    </span>
-                    <h2 style={{ margin: '0.2rem 0 0 0', fontSize: '1.5rem', color: 'var(--color-primary)', fontWeight: 500 }}>
-                      {acc.name}
-                    </h2>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <span style={{ fontSize: '1.5rem', fontWeight: 600, color: 'var(--color-primary)', fontFamily: 'var(--font-serif)' }}>
-                      ₹{acc.pricePerDay}
-                    </span>
-                    <small style={{ color: 'var(--text-muted)', fontSize: '0.74rem', display: 'block', letterSpacing: '0.04em' }}>
-                      {isHall ? 'per bed / 12h' : '/ 12 hours'}
-                    </small>
-                  </div>
-                </div>
-
-                {/* Result Availability Status Banner */}
-                <div
-                  role="status"
-                  style={{
-                    marginBottom: '1rem',
-                    padding: '0.55rem 0.85rem',
-                    backgroundColor: unitStatus.bg,
-                    border: `1px solid ${unitStatus.border}`,
-                    borderRadius: 'var(--radius-sm)',
-                    color: unitStatus.color,
-                    fontSize: '0.8rem',
-                    fontWeight: 600
-                  }}
-                >
-                  {unitStatus.label}
-                </div>
-
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', lineHeight: 1.65, marginBottom: '1.25rem', flex: 1 }}>
-                  {acc.description}
-                </p>
-
-                {/* Individual Hall Beds Breakdown */}
-                {isHall && unitStatus.beds.length > 0 && (
-                  <div style={{ marginBottom: '1.25rem' }}>
-                    <div style={{ fontSize: '0.76rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '0.45rem', fontWeight: 600 }}>
-                      Individual Bed Availability
-                    </div>
-                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                      {unitStatus.beds.map(bed => (
-                        <span
-                          key={bed._id}
-                          style={{
-                            fontSize: '0.74rem',
-                            padding: '0.22rem 0.55rem',
-                            borderRadius: 'var(--radius-sm)',
-                            border: `1px solid ${bed.available ? 'rgba(74, 107, 82, 0.35)' : 'rgba(140, 59, 55, 0.35)'}`,
-                            backgroundColor: bed.available ? '#F0FDF4' : '#FFF5F5',
-                            color: bed.available ? 'var(--status-confirmed)' : 'var(--status-rejected)',
-                            fontWeight: 600
-                          }}
-                        >
-                          Bed #{bed.bedNumber}: {hasSelectedStayWindow && liveAvailability ? (bed.available ? 'Open' : 'Booked') : '₹300'}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div style={{ backgroundColor: 'var(--bg-sandstone-light)', padding: '1rem 1.25rem', borderRadius: 'var(--radius-sm)', marginBottom: '1.5rem', fontSize: '0.84rem', lineHeight: 1.6 }}>
-                  {!isHall ? (
-                    <>
-                      <div style={{ margin: '0.25rem 0' }}><strong>Capacity:</strong> Max {acc.capacity.adults} Adults &amp; up to {acc.capacity.children} children (&lt;15)</div>
-                      <div style={{ margin: '0.25rem 0' }}><strong>Bathroom:</strong> Attached private {acc.bathroomType.toLowerCase()} bathroom with geyser</div>
-                      <div style={{ margin: '0.25rem 0' }}><strong>Amenities:</strong> Power backup, ceiling fan, purified RO water</div>
-                    </>
-                  ) : (
-                    <>
-                      <div style={{ margin: '0.25rem 0' }}><strong>Beds:</strong> 5 Individual single cots (Bed #1 to Bed #5)</div>
-                      <div style={{ margin: '0.25rem 0' }}><strong>Bathroom:</strong> Clean shared bathroom facility</div>
-                      <div style={{ margin: '0.25rem 0' }}><strong>Amenities:</strong> Personal charging points, ceiling fans, RO water</div>
-                    </>
-                  )}
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                  <Link
-                    to={bookingHref}
-                    className={`btn ${isHall ? 'btn-gold' : 'btn-primary'}`}
+              >
+                <div style={{ position: 'relative', aspectRatio: '16 / 10', overflow: 'hidden', backgroundColor: '#161310' }}>
+                  <img
+                    src={photo.src640}
+                    srcSet={`${photo.src640} 640w, ${photo.src1200} 1200w`}
+                    sizes="(max-width: 768px) 100vw, 480px"
+                    alt={photo.alt}
+                    loading="lazy"
+                    decoding="async"
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                  />
+                  <span
                     style={{
-                      width: '100%',
-                      opacity: unitStatus.state === 'UNAVAILABLE' ? 0.6 : 1
-                    }}
-                  >
-                    {unitStatus.state === 'UNAVAILABLE'
-                      ? `Check Other Slots for ${acc.name}`
-                      : isHall
-                      ? 'Select Hall Beds & Reserve'
-                      : `Reserve ${acc.name}`}
-                  </Link>
-                  <Link
-                    to={`/rooms/${canonicalSlug}`}
-                    style={{
-                      textAlign: 'center',
-                      fontSize: '0.78rem',
-                      letterSpacing: '0.06em',
+                      position: 'absolute',
+                      top: '0.75rem',
+                      left: '0.75rem',
+                      padding: '0.24rem 0.55rem',
+                      borderRadius: '4px',
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.08em',
                       textTransform: 'uppercase',
-                      color: 'var(--color-primary)',
-                      padding: '0.3rem'
+                      backgroundColor: '#161310',
+                      color: '#E2B857',
+                      border: '1px solid rgba(226, 184, 87, 0.5)'
                     }}
                   >
-                    View Unit Details →
-                  </Link>
+                    {isHall ? 'Community Hall' : isMini ? 'Compact Private Room' : 'Private Suite'}
+                  </span>
                 </div>
-              </div>
-            </article>
-          );
-        })}
+
+                <div style={{ padding: '1.35rem', display: 'flex', flexDirection: 'column', flex: 1, gap: '0.85rem' }}>
+                  <div>
+                    <h3
+                      style={{
+                        fontFamily: 'var(--font-serif)',
+                        fontSize: '1.55rem',
+                        color: 'var(--color-primary)',
+                        margin: '0 0 0.35rem 0',
+                        fontWeight: 600
+                      }}
+                    >
+                      {acc.name}
+                    </h3>
+
+                    {/* Room Tariff */}
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-display)',
+                          fontSize: '1.45rem',
+                          fontWeight: 700,
+                          color: 'var(--color-primary)'
+                        }}
+                      >
+                        ₹{acc.pricePerDay.toLocaleString('en-IN')}
+                      </span>
+                      <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                        {isHall ? '/ bed / 12 hours' : '/ 12 hours'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Highlighted Free Prasadam directly below price and above booking button */}
+                  <PrasadamHighlight unit={acc} mode="card" compact />
+
+                  <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', lineHeight: 1.55, margin: 0 }}>
+                    {acc.description}
+                  </p>
+
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        padding: '0.22rem 0.55rem',
+                        backgroundColor: 'var(--bg-sandstone-light)',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: 'var(--radius-sm)',
+                        color: 'var(--text-main)'
+                      }}
+                    >
+                      {capacityText}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        padding: '0.22rem 0.55rem',
+                        backgroundColor: 'var(--bg-sandstone-light)',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: 'var(--radius-sm)',
+                        color: 'var(--text-main)'
+                      }}
+                    >
+                      {acc.bathroomType}
+                    </span>
+                  </div>
+
+                  <div
+                    role="status"
+                    style={{
+                      padding: '0.45rem 0.65rem',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: unitStatus.bg,
+                      color: unitStatus.color,
+                      border: `1px solid ${unitStatus.border}`,
+                      fontSize: '0.76rem',
+                      fontWeight: 700
+                    }}
+                  >
+                    {unitStatus.label}
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: 'auto',
+                      display: 'flex',
+                      gap: '0.65rem',
+                      alignItems: 'stretch',
+                      flexWrap: 'wrap',
+                      paddingTop: '0.35rem'
+                    }}
+                  >
+                    <Link
+                      to={bookingHref}
+                      className={`btn ${isHall ? 'btn-gold' : 'btn-primary'}`}
+                      style={{
+                        flex: '1 1 170px',
+                        textAlign: 'center',
+                        whiteSpace: 'nowrap',
+                        padding: '0.72rem 0.95rem',
+                        fontSize: '0.8rem',
+                        opacity: isUnavailable ? 0.72 : 1
+                      }}
+                    >
+                      {isUnavailable
+                        ? `Check ${acc.name}`
+                        : isHall
+                          ? 'Select Hall Beds'
+                          : `Book ${acc.name}`}
+                    </Link>
+                    <Link
+                      to={`/rooms/${slug}`}
+                      className="btn btn-secondary"
+                      style={{
+                        flex: '0 0 auto',
+                        padding: '0.72rem 0.9rem',
+                        fontSize: '0.76rem',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      Details
+                    </Link>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       </div>
 
       {/* Verified Inventory Notice */}
-      <div style={{ marginTop: '3.5rem', padding: '1.5rem', backgroundColor: '#FFFFFF', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', textAlign: 'center', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-        <strong>Authentic Property Capacity:</strong> Venkata Durga Rooms (VDR) offers exactly 2 private suites (Room 1 and Room 2 at ₹1,000/12h) and 1 community hall with 5 individually bookable beds (₹300/bed/12h), 200 meters from Sri Venkateswara Swamy Temple.
+      <div
+        style={{
+          marginTop: '3.5rem',
+          padding: '1.5rem',
+          backgroundColor: '#FFFFFF',
+          border: '1px solid var(--border-color)',
+          borderRadius: 'var(--radius-sm)',
+          textAlign: 'center',
+          fontSize: '0.84rem',
+          color: 'var(--text-muted)'
+        }}
+      >
+        <strong>Authentic Property Capacity:</strong> Venkata Durga Rooms (VDR) offers 3 private rooms (Room 1 &amp; Room 2 at ₹1,000/12h; Room 3 Mini at ₹700/12h) and 1 community hall with 5 individually bookable beds (₹300/bed/12h), 200 meters from Sri Venkateswara Swamy Temple.
       </div>
     </section>
   );

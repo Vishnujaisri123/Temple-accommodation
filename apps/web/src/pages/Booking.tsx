@@ -6,7 +6,13 @@ import {
 } from '../components/booking/DateTimeAvailabilitySelector';
 import { toKolkataIsoString } from '../utils/dateTime';
 import { API_BASE } from '../utils/api';
-import { DEFAULT_ACCOMMODATIONS, type AccommodationItem } from '../data/accommodations';
+import {
+  DEFAULT_ACCOMMODATIONS,
+  getUnitPhotoSet,
+  sortAccommodationsCanonical,
+  type AccommodationItem
+} from '../data/accommodations';
+import { PrasadamHighlight } from '../components/common/PrasadamHighlight';
 import {
   parseFiltersFromSearchParams,
   saveNonPersonalFilters,
@@ -15,7 +21,11 @@ import {
   resolveAccommodationByParam,
   type AccommodationPreference
 } from '../utils/bookingFilters';
-import { SITE_PHONE_DISPLAY, SITE_PHONE_TEL } from '../config/siteConfig';
+import {
+  PROPERTY_CONTACT_PHONES,
+  PROPERTY_WHATSAPP_DISPLAY,
+  getWhatsappUrl
+} from '../config/siteConfig';
 
 interface RazorpaySuccessResponse {
   razorpay_payment_id: string;
@@ -101,6 +111,10 @@ const Booking: React.FC = () => {
 
   // Inventory & Selection States
   const [accommodations, setAccommodations] = useState<AccommodationItem[]>(DEFAULT_ACCOMMODATIONS);
+  const [gstConfig, setGstConfig] = useState<{ enabled: boolean; percent: number }>({
+    enabled: true,
+    percent: 12
+  });
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [accommodationFilter, setAccommodationFilter] = useState<AccommodationPreference>(
     initialFilters.accommodationType
@@ -144,11 +158,25 @@ const Booking: React.FC = () => {
     let active = true;
     const fetchAccommodations = async () => {
       try {
-        const res = await fetch(`${API_BASE}/accommodations`);
-        if (res.ok) {
-          const data = await res.json();
+        const [accRes, settingsRes] = await Promise.all([
+          fetch(`${API_BASE}/accommodations`),
+          fetch(`${API_BASE}/accommodations/public-settings`)
+        ]);
+
+        if (settingsRes.ok) {
+          const settingsJson = await settingsRes.json();
+          if (active && settingsJson?.success && settingsJson.data) {
+            const d = settingsJson.data;
+            const enabled = d.gstEnabled !== false;
+            const percent = typeof d.gstPercent === 'number' && d.gstPercent > 0 ? d.gstPercent : 12;
+            setGstConfig({ enabled, percent });
+          }
+        }
+
+        if (accRes.ok) {
+          const data = await accRes.json();
           if (active && data.success && Array.isArray(data.data) && data.data.length > 0) {
-            const liveList = data.data as AccommodationItem[];
+            const liveList = sortAccommodationsCanonical(data.data as AccommodationItem[]);
             setAccommodations(liveList);
 
             setSelectedAccId((prevId) => {
@@ -321,8 +349,8 @@ const Booking: React.FC = () => {
   }, [step, bookingResponse?.holdExpiresAt]);
 
   // Guest Capacity Constraints Enforcement
-  const maxAdultsAllowed = activeAccommodation?.type === 'PRIVATE_ROOM' ? 2 : 5;
-  const maxChildrenAllowed = activeAccommodation?.type === 'PRIVATE_ROOM' ? 2 : 0;
+  const maxAdultsAllowed = activeAccommodation?.capacity?.adults ?? (activeAccommodation?.type === 'PRIVATE_ROOM' ? 2 : 5);
+  const maxChildrenAllowed = activeAccommodation?.capacity?.children ?? 0;
 
   const effectiveAdults =
     activeAccommodation?.type === 'HALL'
@@ -338,7 +366,7 @@ const Booking: React.FC = () => {
     return new Date(`${checkInDate}T12:00:00+05:30`).getUTCDay() === 6;
   }, [checkInDate]);
 
-  const estimatedTotal = useMemo(() => {
+  const estimatedBase = useMemo(() => {
     if (!activeAccommodation) return 0;
     const baseRate = activeAccommodation.pricePerDay;
     if (activeAccommodation.type === 'PRIVATE_ROOM') {
@@ -347,6 +375,16 @@ const Booking: React.FC = () => {
     const bedCount = Math.max(1, validSelectedBedIds.length);
     return baseRate * bedCount * slotMultiplier;
   }, [activeAccommodation, slotMultiplier, validSelectedBedIds.length]);
+
+  const estimatedGst = useMemo(() => {
+    if (!gstConfig.enabled) return 0;
+    return Math.round(((estimatedBase * gstConfig.percent) / 100) * 100) / 100;
+  }, [estimatedBase, gstConfig]);
+
+  const estimatedTotal = useMemo(
+    () => Math.round((estimatedBase + estimatedGst) * 100) / 100,
+    [estimatedBase, estimatedGst]
+  );
 
   const toggleBedSelection = (bedId: string) => {
     setSelectedBedIds((prev) => {
@@ -935,7 +973,7 @@ const Booking: React.FC = () => {
                     1. Select Accommodation Type
                   </label>
                   <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                    Choose between private AC suites (₹1,000 / 12h) or individual hall beds (₹300 / 12h).
+                    Choose between private rooms (₹700–₹1,000 / 12h) or individual hall beds (₹300 / 12h).
                   </p>
                 </div>
 
@@ -975,7 +1013,7 @@ const Booking: React.FC = () => {
                       cursor: 'pointer'
                     }}
                   >
-                    Private Rooms (₹1,000)
+                    Private Rooms (₹700–₹1,000)
                   </button>
                   <button
                     type="button"
@@ -1040,7 +1078,7 @@ const Booking: React.FC = () => {
                 >
                   {accommodations.map((acc) => (
                     <option key={acc._id} value={acc._id}>
-                      {acc.name} — {acc.type === 'PRIVATE_ROOM' ? 'Private AC Room' : 'Devotee Community Hall'} (₹{acc.pricePerDay} / 12h)
+                      {acc.name} — {acc.type === 'PRIVATE_ROOM' ? (/room\s*3|mini/i.test(acc.name) ? 'Compact Private Room' : 'Private Suite') : 'Devotee Community Hall'} (₹{acc.pricePerDay} / 12h)
                     </option>
                   ))}
                 </select>
@@ -1059,6 +1097,13 @@ const Booking: React.FC = () => {
                 {displayedAccommodations.map((acc) => {
                   const isSelected = selectedAccId === acc._id;
                   const isPrivateRoom = acc.type === 'PRIVATE_ROOM';
+                  const isMini = /room\s*3|mini/i.test(acc.name);
+                  const photo = getUnitPhotoSet(acc).primary;
+                  const capacityTag = isPrivateRoom
+                    ? acc.capacity?.children > 0
+                      ? `Max ${acc.capacity.adults} Adults + ${acc.capacity.children} Kids`
+                      : `Max ${acc.capacity?.adults || 2} Adults`
+                    : 'Individual Single Bed';
 
                   let availabilityStatus: { text: string; color: string; bg: string } = {
                     text: 'Select date & time below to check',
@@ -1110,15 +1155,34 @@ const Booking: React.FC = () => {
                         }
                       }}
                       style={{
-                        padding: '1.25rem',
+                        padding: '1.15rem',
                         borderRadius: 'var(--radius-sm)',
                         border: isSelected ? '2px solid var(--color-primary)' : '1px solid var(--border-color)',
                         backgroundColor: isSelected ? 'var(--bg-sandstone-light)' : '#FFFFFF',
                         cursor: 'pointer',
                         transition: 'all 0.2s ease',
-                        position: 'relative'
+                        position: 'relative',
+                        display: 'flex',
+                        flexDirection: 'column'
                       }}
                     >
+                      <img
+                        src={photo.src640}
+                        width={640}
+                        height={360}
+                        alt={photo.alt}
+                        loading="lazy"
+                        decoding="async"
+                        style={{
+                          width: '100%',
+                          height: 'auto',
+                          aspectRatio: '16 / 9',
+                          objectFit: 'cover',
+                          borderRadius: 'var(--radius-sm)',
+                          marginBottom: '0.85rem',
+                          display: 'block'
+                        }}
+                      />
                       <div
                         style={{
                           display: 'flex',
@@ -1150,7 +1214,11 @@ const Booking: React.FC = () => {
                               marginTop: '0.2rem'
                             }}
                           >
-                            {isPrivateRoom ? 'Private AC Suite' : 'Community Hall (5 Individual Beds)'}
+                            {isPrivateRoom
+                              ? isMini
+                                ? 'Compact Private Room'
+                                : 'Private Suite'
+                              : 'Community Hall (5 Individual Beds)'}
                           </span>
                         </div>
 
@@ -1206,8 +1274,12 @@ const Booking: React.FC = () => {
                             borderRadius: 'var(--radius-sm)'
                           }}
                         >
-                          {isPrivateRoom ? 'Max 2 Adults + 2 Kids' : 'Individual Single Bed'}
+                          {capacityTag}
                         </span>
+                      </div>
+
+                      <div style={{ marginBottom: '0.75rem' }}>
+                        <PrasadamHighlight unit={acc} mode="card" compact />
                       </div>
 
                       <div
@@ -1463,7 +1535,14 @@ const Booking: React.FC = () => {
 
               {/* Guests Count strictly matched to unit limits */}
               {activeAccommodation?.type === 'PRIVATE_ROOM' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem', marginBottom: '1.25rem' }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: maxChildrenAllowed > 0 ? '1fr 1fr' : '1fr',
+                    gap: '1.25rem',
+                    marginBottom: '1.25rem'
+                  }}
+                >
                   <div>
                     <label
                       htmlFor="guest-adults"
@@ -1486,35 +1565,37 @@ const Booking: React.FC = () => {
                       onChange={(e) => setAdults(Number(e.target.value))}
                     >
                       <option value={1}>1 Adult</option>
-                      <option value={2}>2 Adults</option>
+                      {maxAdultsAllowed >= 2 && <option value={2}>2 Adults</option>}
                     </select>
                   </div>
-                  <div>
-                    <label
-                      htmlFor="guest-children"
-                      style={{
-                        display: 'block',
-                        fontSize: '0.82rem',
-                        letterSpacing: '0.04em',
-                        textTransform: 'uppercase',
-                        fontWeight: 600,
-                        color: 'var(--text-main)',
-                        marginBottom: '0.4rem'
-                      }}
-                    >
-                      Children Under 12 (Max {maxChildrenAllowed})
-                    </label>
-                    <select
-                      id="guest-children"
-                      className="input-field"
-                      value={effectiveChildren}
-                      onChange={(e) => setChildrenCount(Number(e.target.value))}
-                    >
-                      <option value={0}>0 Children</option>
-                      <option value={1}>1 Child</option>
-                      <option value={2}>2 Children</option>
-                    </select>
-                  </div>
+                  {maxChildrenAllowed > 0 && (
+                    <div>
+                      <label
+                        htmlFor="guest-children"
+                        style={{
+                          display: 'block',
+                          fontSize: '0.82rem',
+                          letterSpacing: '0.04em',
+                          textTransform: 'uppercase',
+                          fontWeight: 600,
+                          color: 'var(--text-main)',
+                          marginBottom: '0.4rem'
+                        }}
+                      >
+                        Children Under 15 (Max {maxChildrenAllowed})
+                      </label>
+                      <select
+                        id="guest-children"
+                        className="input-field"
+                        value={effectiveChildren}
+                        onChange={(e) => setChildrenCount(Number(e.target.value))}
+                      >
+                        <option value={0}>0 Children</option>
+                        <option value={1}>1 Child</option>
+                        <option value={2}>2 Children</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1537,13 +1618,27 @@ const Booking: React.FC = () => {
               >
                 <div>
                   <div style={{ fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)' }}>
-                    Estimated Tariff ({durationHours}h Stay • {slotMultiplier} Slot{slotMultiplier > 1 ? 's' : ''})
+                    Stay Tariff ({durationHours}h Stay • {slotMultiplier} Slot{slotMultiplier > 1 ? 's' : ''})
                   </div>
                   <div style={{ fontSize: '0.85rem', color: 'var(--color-primary)', marginTop: '0.2rem' }}>
                     {activeAccommodation.name}
                     {activeAccommodation.type === 'HALL'
                       ? ` • ${Math.max(1, validSelectedBedIds.length)} Bed(s)`
-                      : ` • ${effectiveAdults} Adults, ${effectiveChildren} Kids`}
+                      : ` • ${effectiveAdults} Adults${effectiveChildren > 0 ? `, ${effectiveChildren} Kids` : ''}`}
+                    {' '}• Base ₹{estimatedBase.toLocaleString('en-IN')}
+                    {gstConfig.enabled ? ` + GST (${gstConfig.percent}%) ₹${estimatedGst.toLocaleString('en-IN')}` : ''}
+                  </div>
+                  <div style={{ marginTop: '0.5rem', maxWidth: '340px' }}>
+                    <PrasadamHighlight
+                      unit={activeAccommodation}
+                      mode="review"
+                      bookedBedCount={
+                        activeAccommodation.type === 'HALL'
+                          ? Math.max(1, validSelectedBedIds.length)
+                          : 1
+                      }
+                      compact
+                    />
                   </div>
                   {isSaturday && (
                     <span
@@ -1675,29 +1770,50 @@ const Booking: React.FC = () => {
                   {effectiveAdults} Adult(s){effectiveChildren > 0 ? `, ${effectiveChildren} Child(ren)` : ''}
                 </span>
               </div>
+              <div style={{ marginBottom: '0.85rem' }}>
+                <PrasadamHighlight
+                  unit={activeAccommodation}
+                  mode="review"
+                  bookedBedCount={
+                    activeAccommodation.type === 'HALL' ? Math.max(1, validSelectedBedIds.length) : 1
+                  }
+                  compact
+                />
+              </div>
               <div
                 style={{
                   borderTop: '1px solid var(--border-color)',
                   paddingTop: '1rem',
-                  marginTop: '1rem',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center'
+                  marginTop: '1rem'
                 }}
               >
-                <span style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--color-primary)' }}>
-                  Server-Verified Amount (INR)
-                </span>
-                <span
-                  style={{
-                    fontFamily: 'Cinzel, Georgia, serif',
-                    fontSize: '1.6rem',
-                    fontWeight: 600,
-                    color: 'var(--color-primary)'
-                  }}
-                >
-                  ₹{estimatedTotal.toLocaleString('en-IN')}
-                </span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.45rem', fontSize: '0.9rem' }}>
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    Room / Bed Tariff ({durationHours}h • ₹{activeAccommodation.pricePerDay}/12h):
+                  </span>
+                  <span style={{ fontWeight: 600 }}>₹{estimatedBase.toLocaleString('en-IN')}</span>
+                </div>
+                {gstConfig.enabled && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.9rem' }}>
+                    <span style={{ color: 'var(--text-muted)' }}>GST ({gstConfig.percent}%):</span>
+                    <span style={{ fontWeight: 600 }}>₹{estimatedGst.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.35rem' }}>
+                  <span style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--color-primary)' }}>
+                    Server-Verified Payable Total (INR)
+                  </span>
+                  <span
+                    style={{
+                      fontFamily: 'Cinzel, Georgia, serif',
+                      fontSize: '1.6rem',
+                      fontWeight: 600,
+                      color: 'var(--color-primary)'
+                    }}
+                  >
+                    ₹{estimatedTotal.toLocaleString('en-IN')}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -1910,12 +2026,26 @@ const Booking: React.FC = () => {
                 Release Hold &amp; Change Dates or Room
               </button>
 
-              <p style={{ margin: '0.5rem 0 0', fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                Need assistance?{' '}
-                <a href={`tel:${SITE_PHONE_TEL}`} style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
-                  Call for directions ({SITE_PHONE_DISPLAY})
+              <p style={{ margin: '0.5rem 0 0', fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.65 }}>
+                Need assistance? Call for directions:{' '}
+                {PROPERTY_CONTACT_PHONES.map((ph, idx) => (
+                  <React.Fragment key={ph.e164}>
+                    {idx > 0 ? ' / ' : ''}
+                    <a href={ph.telHref} style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
+                      {ph.display}
+                    </a>
+                  </React.Fragment>
+                ))}{' '}
+                •{' '}
+                <a
+                  href={getWhatsappUrl('Namaste, I need assistance completing my Venkata Durga Rooms booking.')}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: 'var(--status-confirmed)', fontWeight: 600 }}
+                >
+                  WhatsApp ({PROPERTY_WHATSAPP_DISPLAY})
                 </a>{' '}
-                or{' '}
+                •{' '}
                 <Link to="/status" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
                   check reservation status
                 </Link>

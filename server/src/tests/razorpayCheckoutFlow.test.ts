@@ -29,9 +29,22 @@ import { Bed } from '../models/Bed';
 import { Booking } from '../models/Booking';
 import { Owner } from '../models/Owner';
 import { PaymentAuditLog } from '../models/PaymentAuditLog';
+import { Settings } from '../models/Settings';
 import { WebhookEvent } from '../models/WebhookEvent';
 import { BookingService } from '../services/BookingService';
 import { RazorpayService } from '../services/RazorpayService';
+import {
+  ensureRoom3MiniSeeded,
+  getPrasadamInclusionText,
+  syncLegacyOwnerAndContacts
+} from '../utils/accommodationOrder';
+import {
+  DEFAULT_OWNER_EMAIL,
+  LEGACY_DEFAULT_OWNER_EMAIL,
+  PROPERTY_WHATSAPP,
+  SETTINGS_DEFAULT_PHONE_STRING
+} from '../config/propertyContacts';
+import { buildQrVerificationUrl } from '../services/BookingPdfService';
 import { generateBase32Secret, generateTotpCode } from '../utils/totp';
 
 let passedCount = 0;
@@ -70,6 +83,16 @@ const jsonRequest = async (
     parsed = { raw: text };
   }
   return { status: res.status, headers: res.headers, body: parsed };
+};
+
+const binaryRequest = async (
+  baseUrl: string,
+  route: string,
+  headers: Record<string, string> = {}
+) => {
+  const res = await fetch(`${baseUrl}${route}`, { method: 'GET', headers });
+  const arr = await res.arrayBuffer();
+  return { status: res.status, headers: res.headers, buffer: Buffer.from(arr) };
 };
 
 async function runTests() {
@@ -113,6 +136,11 @@ async function runTests() {
       bathroomType: 'Attached Western',
       active: true
     });
+    const room3First = await ensureRoom3MiniSeeded();
+    const room3Second = await ensureRoom3MiniSeeded();
+    assert(room3First.created && !room3Second.created, 'Room 3 (Mini) migration is non-destructive and idempotent');
+    const room3 = await Accommodation.findById(room3First.accommodationId);
+    assert(Boolean(room3 && room3.pricePerDay === 700), 'Room 3 (Mini) seeded at ₹700/12h');
     const hall = await Accommodation.create({
       name: 'Devotee Community Hall',
       type: 'HALL',
@@ -653,10 +681,104 @@ async function runTests() {
       'Confirmed booking cannot be cancelled or refunded by guest (HTTP 403)'
     );
 
+    // Verify Room 3 (Mini) order & independent ₹700 / 12h booking quote + concurrency
+    const listRes = await jsonRequest(baseUrl, 'GET', '/api/accommodations');
+    const orderedNames = Array.isArray(listRes.body.data)
+      ? (listRes.body.data as Array<{ name: string }>).map((d) => d.name)
+      : [];
+    assert(
+      orderedNames.length === 4 &&
+        orderedNames[0] === 'Room 1' &&
+        orderedNames[1] === 'Room 2' &&
+        orderedNames[2] === 'Room 3 (Mini)' &&
+        orderedNames[3].toLowerCase().includes('hall'),
+      'Accommodations API returns exact order: Room 1, Room 2, Room 3 (Mini), Devotee Hall'
+    );
+
+    const [room3RaceA, room3RaceB] = await Promise.allSettled([
+      BookingService.createBookingHold({
+        customerName: 'Pilgrim Three Alpha',
+        phone: '9876543219',
+        address: 'Kakinada, Andhra Pradesh',
+        accommodationType: 'PRIVATE_ROOM',
+        accommodationId: room3!._id.toString(),
+        checkIn: checkInIso,
+        checkOut: checkOutIso,
+        adults: 2,
+        children: 0,
+        childrenAges: [],
+        policyAccepted: true
+      }),
+      BookingService.createBookingHold({
+        customerName: 'Pilgrim Three Beta',
+        phone: '9876543220',
+        address: 'Rajahmundry, Andhra Pradesh',
+        accommodationType: 'PRIVATE_ROOM',
+        accommodationId: room3!._id.toString(),
+        checkIn: checkInIso,
+        checkOut: checkOutIso,
+        adults: 1,
+        children: 0,
+        childrenAges: [],
+        policyAccepted: true
+      })
+    ]);
+    const room3Success = [room3RaceA, room3RaceB].filter((r) => r.status === 'fulfilled');
+    const room3Fail = [room3RaceA, room3RaceB].filter((r) => r.status === 'rejected');
+    assert(
+      room3Success.length === 1 && room3Fail.length === 1,
+      'Room 3 (Mini) prevents concurrent double-booking while remaining independent of Room 1/2'
+    );
+    const heldRoom3 = (
+      room3Success[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof BookingService.createBookingHold>>>
+    ).value;
+    assert(heldRoom3.baseAmount === 700, 'Room 3 (Mini) 12-hour base tariff is strictly ₹700');
+    assert(
+      heldRoom3.expectedAmountPaise === heldRoom3.totalAmount * 100,
+      `Room 3 (Mini) backend quote converts to INR paise (${heldRoom3.expectedAmountPaise})`
+    );
+    await jsonRequest(baseUrl, 'POST', '/api/payments/razorpay/failed', {
+      bookingId: heldRoom3.booking.bookingId,
+      token: heldRoom3.bookingAccessToken,
+      releaseHold: true
+    });
+
+    // Verify exact ₹700 (70000 paise) payable total when GST is disabled in Settings
+    const prevSettings = await Settings.findOne().lean();
+    await Settings.updateOne({}, { $set: { gstEnabled: false } }, { upsert: true });
+    try {
+      const noGstHold = await BookingService.createBookingHold({
+        customerName: 'Pilgrim Three Quote',
+        phone: '9876543221',
+        address: 'Vadapalli, Andhra Pradesh',
+        accommodationType: 'PRIVATE_ROOM',
+        accommodationId: room3!._id.toString(),
+        checkIn: checkInIso,
+        checkOut: checkOutIso,
+        adults: 2,
+        children: 0,
+        childrenAges: [],
+        policyAccepted: true
+      });
+      assert(
+        noGstHold.totalAmount === 700 && noGstHold.expectedAmountPaise === 70000,
+        'Room 3 (Mini) 12h booking returns exact ₹700 (70000 paise) total when GST is disabled'
+      );
+      await jsonRequest(baseUrl, 'POST', '/api/payments/razorpay/failed', {
+        bookingId: noGstHold.booking.bookingId,
+        token: noGstHold.bookingAccessToken,
+        releaseHold: true
+      });
+    } finally {
+      if (prevSettings) {
+        await Settings.updateOne({}, { $set: { gstEnabled: prevSettings.gstEnabled } });
+      }
+    }
+
     // ------------------------------------------------------------------
-    // 8. Prerendered SEO & Robots/Sitemap Verification
+    // 8. Prerendered SEO, Favicons, Room 3 & Room Images Build Outputs
     // ------------------------------------------------------------------
-    console.log('\n--- 8. SEO Prerender Build Outputs ---');
+    console.log('\n--- 8. SEO Prerender, Favicons & Asset Build Outputs ---');
     const webDistDir = path.resolve(__dirname, '../../../apps/web/dist');
     if (fs.existsSync(webDistDir)) {
       const homeHtml = fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf-8');
@@ -673,6 +795,12 @@ async function runTests() {
         'Prerendered /rooms page has VDR SEO title'
       );
       assert(
+        homeHtml.includes('Room 3 (Mini)') &&
+          homeHtml.includes('/book/room-3') &&
+          homeHtml.includes('700'),
+        'Prerendered homepage includes Room 3 (Mini) markup, ₹700 rate, and /book/room-3 link'
+      );
+      assert(
         homeHtml.includes('og:site_name') &&
           homeHtml.includes('VDR — Venkata Durga Rooms') &&
           homeHtml.includes('WebSite') &&
@@ -681,13 +809,326 @@ async function runTests() {
         'Prerendered HTML embeds WebSite + LodgingBusiness + HotelRoom JSON-LD and VDR site_name'
       );
       assert(
-        robotsTxt.includes('Sitemap:') && robotsTxt.includes('Disallow: /book'),
-        'robots.txt guides crawlers and disallows transactional routes'
+        robotsTxt.includes('Sitemap:') &&
+          robotsTxt.includes('Disallow: /book') &&
+          robotsTxt.includes('Disallow: /verify') &&
+          robotsTxt.includes('Disallow: /reset-password'),
+        'robots.txt guides crawlers and disallows transactional, reset, and QR verification routes'
       );
-      assert(sitemapXml.includes('/rooms') && sitemapXml.includes('/contact'), 'sitemap.xml lists public canonical routes');
+      assert(
+        sitemapXml.includes('/rooms') &&
+          sitemapXml.includes('/rooms/room-3') &&
+          sitemapXml.includes('/contact') &&
+          !sitemapXml.includes('/verify'),
+        'sitemap.xml lists public canonical routes and excludes /verify'
+      );
+
+      const requiredDistAssets = [
+        'favicon.ico',
+        'favicon.svg',
+        'favicon-48x48.png',
+        'favicon-96x96.png',
+        'favicon-192x192.png',
+        'favicon-512x512.png',
+        'apple-touch-icon.png',
+        'site.webmanifest',
+        'images/rooms/room-1-1200.webp',
+        'images/rooms/room-2-1200.webp',
+        'images/rooms/room-3-1200.webp',
+        'images/rooms/hall-1200.webp',
+        'images/rooms/shared-bath-1200.webp'
+      ];
+      for (const relPath of requiredDistAssets) {
+        const full = path.join(webDistDir, relPath);
+        assert(fs.existsSync(full) && fs.statSync(full).size > 400, `Built dist contains valid asset ${relPath}`);
+      }
     } else {
       console.log('  (Skipped dist assertion because apps/web/dist was not present)');
     }
+
+    // ------------------------------------------------------------------
+    // 9. Owner Email Sync, Prasadam Inclusions, Confirmed PDF & QR Verify
+    // ------------------------------------------------------------------
+    console.log('\n--- 9. Owner Sync, Prasadam, Confirmed Booking PDF & QR Verification ---');
+
+    // Verify prasadam calculations across all 4 room/hall units (no price change)
+    assert(
+      getPrasadamInclusionText({ name: 'Room 1', type: 'PRIVATE_ROOM' }).cardText ===
+        '2 free laddus, 2 free pulihora packets' &&
+        getPrasadamInclusionText({ name: 'Room 1', type: 'PRIVATE_ROOM' }).cardRows.length === 2,
+      'Room 1 prasadam inclusion matches exact wording with 2 rows'
+    );
+    assert(
+      getPrasadamInclusionText({ name: 'Room 3 (Mini)', type: 'PRIVATE_ROOM' }).cardText ===
+        '2 free laddus' &&
+        getPrasadamInclusionText({ name: 'Room 3 (Mini)', type: 'PRIVATE_ROOM' }).cardRows.length === 1,
+      'Room 3 (Mini) prasadam inclusion matches exact wording with 1 laddu row'
+    );
+    assert(
+      getPrasadamInclusionText({ name: 'Hall', type: 'HALL' }).cardText ===
+        '1 free laddu per booked bed' &&
+        getPrasadamInclusionText({ name: 'Hall', type: 'HALL' }, 3).stayText === '3 free laddus',
+      'Hall offers "1 free laddu per booked bed" and 3-bed booking shows "3 free laddus"'
+    );
+
+    // Owner email migration & legacy settings phone/WhatsApp sync
+    const stagingHash = await bcrypt.hash('Staging@Vdr2026!', 12);
+    const legacyOwner = await Owner.create({
+      username: 'legacy_owner_sync',
+      email: LEGACY_DEFAULT_OWNER_EMAIL,
+      passwordHash: stagingHash,
+      role: 'OWNER',
+      isEmailVerified: true
+    });
+    await Settings.updateOne(
+      {},
+      { $set: { phone: '+91 8555085539', whatsapp: '+91 8555085539' } },
+      { upsert: true }
+    );
+    const syncOutcome = await syncLegacyOwnerAndContacts(DEFAULT_OWNER_EMAIL);
+    const syncedOwner = await Owner.findById(legacyOwner._id).select('+passwordHash');
+    const syncedSettings = await Settings.findOne().lean();
+    assert(
+      syncOutcome.ownerEmailUpdated === true &&
+        syncedOwner?.email === 'vishnuketa999@gmail.com' &&
+        syncedOwner?.role === 'OWNER' &&
+        syncedOwner?.passwordHash === stagingHash,
+      'Legacy owner email updates to vishnuketa999@gmail.com without losing role or password hash'
+    );
+    assert(
+      syncOutcome.settingsUpdated === true &&
+        syncedSettings?.phone === SETTINGS_DEFAULT_PHONE_STRING &&
+        syncedSettings?.whatsapp === PROPERTY_WHATSAPP.display,
+      'Property contacts migrate to verified desk numbers & +91 72072 02844 WhatsApp'
+    );
+
+    // Staging account forgot-password -> reset-password -> change-password flow
+    const stagingOwner = await Owner.create({
+      username: 'staging_owner',
+      email: 'staging-reset@vadapallitemple.example',
+      passwordHash: await bcrypt.hash('StageInit@2026!', 12),
+      role: 'OWNER',
+      isEmailVerified: true
+    });
+    const rawResetToken = stagingOwner.createPasswordResetToken();
+    await stagingOwner.save();
+    const resetRes = await jsonRequest(baseUrl, 'POST', '/api/admin/reset-password', {
+      token: rawResetToken,
+      newPassword: 'StageReset@2026!'
+    });
+    assert(resetRes.status === 200 && resetRes.body.success === true, 'Staging owner password reset token succeeds');
+    const stagingLoginRes = await jsonRequest(baseUrl, 'POST', '/api/admin/login', {
+      username: 'staging_owner',
+      password: 'StageReset@2026!'
+    });
+    const stagingJwt = String(stagingLoginRes.body.token || '');
+    assert(stagingLoginRes.status === 200 && Boolean(stagingJwt), 'Staging owner authenticates with reset password');
+    const changePwRes = await jsonRequest(
+      baseUrl,
+      'POST',
+      '/api/admin/change-password',
+      {
+        currentPassword: 'StageReset@2026!',
+        newPassword: 'StageFinal@2026!'
+      },
+      { Authorization: `Bearer ${stagingJwt}` }
+    );
+    assert(changePwRes.status === 200 && changePwRes.body.success === true, 'Authenticated owner change-password succeeds');
+
+    // Multi-bed (3-bed) Devotee Hall booking lifecycle: Unpaid -> Paid/Pending -> Confirmed PDF & QR -> Cancelled QR
+    const hallBedsAll = await Bed.find().sort({ bedNumber: 1 });
+    const threeHallBedIds = hallBedsAll.slice(0, 3).map((b) => b._id.toString());
+    const futureCheckIn = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+    const futureCheckOut = new Date(Date.now() + 84 * 60 * 60 * 1000).toISOString();
+    const hallDoc = await Accommodation.findOne({ type: 'HALL' });
+
+    const hall3Hold = await BookingService.createBookingHold({
+      customerName: 'Pilgrim Multi Bed',
+      phone: '9876543288',
+      address: 'Amalapuram, Andhra Pradesh',
+      accommodationType: 'HALL',
+      accommodationId: hallDoc!._id.toString(),
+      bedIds: threeHallBedIds,
+      checkIn: futureCheckIn,
+      checkOut: futureCheckOut,
+      adults: 3,
+      children: 0,
+      childrenAges: [],
+      policyAccepted: true
+    });
+
+    // Unpaid booking must never yield confirmed PDF or paid state
+    const unpaidPdfRes = await binaryRequest(
+      baseUrl,
+      `/api/bookings/${encodeURIComponent(hall3Hold.bookingId)}/pdf`,
+      { 'X-Booking-Token': hall3Hold.bookingAccessToken }
+    );
+    const unpaidStatusRes = await jsonRequest(
+      baseUrl,
+      'GET',
+      `/api/bookings/status/${encodeURIComponent(hall3Hold.bookingId)}`,
+      undefined,
+      { 'X-Booking-Token': hall3Hold.bookingAccessToken }
+    );
+    assert(
+      unpaidPdfRes.status === 403 &&
+        (unpaidStatusRes.body.data as any)?.paymentStatus === 'PENDING' &&
+        !(unpaidStatusRes.body.data as any)?.verificationToken,
+      'Unpaid stay is rejected from PDF download (403) and never shows as paid or leaks QR token'
+    );
+
+    // Record verified Razorpay settlement via server-to-server service (Paid — awaiting owner confirmation)
+    await Booking.updateOne(
+      { bookingId: hall3Hold.bookingId },
+      {
+        $set: {
+          paymentProvider: 'RAZORPAY',
+          paymentStatus: 'VERIFIED',
+          bookingStatus: 'CONFIRMATION_PENDING',
+          paymentVerifiedAt: new Date(),
+          razorpayOrderId: 'order_test_hall3beds',
+          razorpayPaymentId: 'pay_test_hall3beds_001',
+          paymentReference: 'pay_test_hall3beds_001'
+        }
+      }
+    );
+
+    // While CONFIRMATION_PENDING (Paid — awaiting owner confirmation), PDF MUST still be blocked with exact status message
+    const pendingConfirmPdfRes = await binaryRequest(
+      baseUrl,
+      `/api/bookings/${encodeURIComponent(hall3Hold.bookingId)}/pdf`,
+      { 'X-Booking-Token': hall3Hold.bookingAccessToken }
+    );
+    const pendingConfirmJson = JSON.parse(pendingConfirmPdfRes.buffer.toString('utf-8') || '{}');
+    assert(
+      pendingConfirmPdfRes.status === 403 &&
+        String(pendingConfirmJson.message || '').includes('Paid — awaiting owner confirmation'),
+      'Paid booking awaiting owner confirmation returns 403 with "Paid — awaiting owner confirmation" message'
+    );
+
+    // Owner authenticates cleanly and confirms the 3-bed Hall booking
+    const freshOwnerToken = (
+      await jsonRequest(baseUrl, 'POST', '/api/admin/login', {
+        username: 'staging_owner',
+        password: 'StageFinal@2026!'
+      })
+    ).body.token as string;
+    const ownerConfirmHallRes = await jsonRequest(
+      baseUrl,
+      'PATCH',
+      `/api/admin/bookings/${encodeURIComponent(hall3Hold.bookingId)}/confirm`,
+      {},
+      { Authorization: `Bearer ${freshOwnerToken}` }
+    );
+    assert(ownerConfirmHallRes.status === 200, 'Owner confirms 3-bed Hall reservation');
+
+    const confirmedHallBooking = await Booking.findOne({ bookingId: hall3Hold.bookingId });
+    const qrToken = confirmedHallBooking?.verificationToken || '';
+    const qrUrl = buildQrVerificationUrl(qrToken);
+    assert(
+      qrToken.length >= 24 &&
+        qrUrl.startsWith('https://') &&
+        !qrUrl.includes('Pilgrim') &&
+        !qrUrl.includes('9876543288') &&
+        !qrUrl.includes(hall3Hold.bookingId),
+      'QR verification URL is HTTPS with random unguessable token and excludes all guest PII & booking ID'
+    );
+
+    // Unauthenticated PDF download must fail (403)
+    const anonPdfRes = await binaryRequest(
+      baseUrl,
+      `/api/bookings/${encodeURIComponent(hall3Hold.bookingId)}/pdf`
+    );
+    assert(anonPdfRes.status === 403, 'Unauthenticated PDF download request is blocked (403)');
+
+    // Verified guest PDF download succeeds
+    const guestPdfRes = await binaryRequest(
+      baseUrl,
+      `/api/bookings/${encodeURIComponent(hall3Hold.bookingId)}/pdf`,
+      { 'X-Booking-Token': hall3Hold.bookingAccessToken }
+    );
+    assert(
+      guestPdfRes.status === 200 &&
+        (guestPdfRes.headers.get('content-type') || '').includes('application/pdf') &&
+        (guestPdfRes.headers.get('cache-control') || '').includes('no-store') &&
+        (guestPdfRes.headers.get('x-robots-tag') || '').includes('noindex') &&
+        guestPdfRes.buffer.subarray(0, 5).toString('utf-8') === '%PDF-',
+      'Verified guest receives valid PDF with no-store & noindex headers'
+    );
+
+    // Owner PDF download succeeds
+    const ownerPdfRes = await binaryRequest(
+      baseUrl,
+      `/api/bookings/${encodeURIComponent(hall3Hold.bookingId)}/pdf`,
+      { Authorization: `Bearer ${freshOwnerToken}` }
+    );
+    assert(
+      ownerPdfRes.status === 200 && ownerPdfRes.buffer.subarray(0, 5).toString('utf-8') === '%PDF-',
+      'Owner session can also download confirmed booking PDF'
+    );
+
+    // QR Scan verification returns minimum non-PII public fields + no-store + noindex
+    const verifyValidRes = await jsonRequest(
+      baseUrl,
+      'GET',
+      `/api/bookings/verify/${encodeURIComponent(qrToken)}`
+    );
+    const verifyData = (verifyValidRes.body.data || {}) as Record<string, unknown>;
+    assert(
+      verifyValidRes.status === 200 &&
+        verifyValidRes.body.valid === true &&
+        verifyValidRes.body.status === 'VALID' &&
+        (verifyValidRes.headers.get('cache-control') || '').includes('no-store') &&
+        (verifyValidRes.headers.get('x-robots-tag') || '').includes('noindex') &&
+        Array.isArray(verifyData.bedNumbers) &&
+        verifyData.bedNumbers.length === 3 &&
+        verifyData.prasadamHeading === 'Free prasadam with your stay' &&
+        verifyData.prasadamText === '3 free laddus' &&
+        verifyData.customerName === undefined &&
+        verifyData.phone === undefined &&
+        verifyData.address === undefined,
+      'QR verification returns Valid 3-bed reservation & prasadam with zero guest PII'
+    );
+
+    // Invalid token returns 404 & valid: false
+    const verifyInvalidRes = await jsonRequest(
+      baseUrl,
+      'GET',
+      '/api/bookings/verify/invalid_nonexistent_token_123456'
+    );
+    assert(
+      verifyInvalidRes.status === 404 && verifyInvalidRes.body.valid === false,
+      'Invalid QR verification token is rejected (HTTP 404, valid: false)'
+    );
+
+    // Cancel / invalidate booking -> existing QR token must no longer verify as valid
+    await jsonRequest(
+      baseUrl,
+      'PATCH',
+      `/api/admin/bookings/${encodeURIComponent(hall3Hold.bookingId)}/reject`,
+      { reason: 'Test cancellation invalidation check' },
+      { Authorization: `Bearer ${freshOwnerToken}` }
+    );
+    const verifyCancelledRes = await jsonRequest(
+      baseUrl,
+      'GET',
+      `/api/bookings/verify/${encodeURIComponent(qrToken)}`
+    );
+    assert(
+      verifyCancelledRes.body.valid === false && verifyCancelledRes.body.status === 'CANCELLED',
+      'Cancelled/rejected booking QR scan immediately reports invalid/cancelled'
+    );
+
+    // Rate limiting check on QR verification endpoint (30 req / 5 min)
+    let hitRateLimit = false;
+    for (let i = 0; i < 32; i++) {
+      const r = await jsonRequest(baseUrl, 'GET', '/api/bookings/verify/ratelimit_probe_token_00000');
+      if (r.status === 429) {
+        hitRateLimit = true;
+        break;
+      }
+    }
+    assert(hitRateLimit, 'QR verification endpoint enforces rate limiting (HTTP 429)');
   } finally {
     RazorpayService.setMockHandler(null);
     await new Promise<void>((resolve) => server.close(() => resolve()));

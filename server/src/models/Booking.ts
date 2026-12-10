@@ -43,6 +43,7 @@ export interface IBooking extends Document {
   paymentVerifiedAt?: Date;
   confirmedAt?: Date;
   completedAt?: Date;
+  verificationToken?: string;
   adminNotes?: string;
 }
 
@@ -98,6 +99,7 @@ const bookingSchema = new Schema({
   paymentVerifiedAt: { type: Date },
   confirmedAt: { type: Date },
   completedAt: { type: Date },
+  verificationToken: { type: String, unique: true, sparse: true, index: true },
   adminNotes: { type: String }
 }, { timestamps: true });
 

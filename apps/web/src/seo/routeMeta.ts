@@ -1,5 +1,9 @@
 import { DEFAULT_ACCOMMODATIONS } from '../data/accommodations';
-import { getCanonicalOrigin, PROPERTY_PHONE_E164 } from '../config/siteConfig';
+import {
+  getCanonicalOrigin,
+  PROPERTY_CONTACT_PHONES,
+  PROPERTY_PHONE_E164
+} from '../config/siteConfig';
 
 export const SITE_NAME_BRAND = 'VDR — Venkata Durga Rooms';
 
@@ -14,7 +18,8 @@ export interface RouteSeoMetadata {
 export const buildLodgingStructuredData = (origin: string): Record<string, unknown>[] => {
   const room1 = DEFAULT_ACCOMMODATIONS[0];
   const room2 = DEFAULT_ACCOMMODATIONS[1];
-  const hall = DEFAULT_ACCOMMODATIONS[2];
+  const room3 = DEFAULT_ACCOMMODATIONS[2];
+  const hall = DEFAULT_ACCOMMODATIONS[3];
 
   return [
     {
@@ -32,10 +37,16 @@ export const buildLodgingStructuredData = (origin: string): Record<string, unkno
       name: 'Venkata Durga Rooms (VDR)',
       alternateName: 'VDR — Vadapalli Temple Accommodation',
       description:
-        'Venkata Durga Rooms (VDR) offers peaceful Vadapalli temple accommodation 200 meters from Sri Venkateswara Swamy Temple, Andhra Pradesh. Includes 2 private AC suites (Room 1 and Room 2 at ₹1,000 per 12-hour slot) and a 5-bed Devotee Community Hall (₹300 per bed per 12-hour slot).',
+        'Venkata Durga Rooms (VDR) offers peaceful Vadapalli temple accommodation 200 meters from Sri Venkateswara Swamy Temple, Andhra Pradesh. Includes 3 private rooms (Room 1 and Room 2 at ₹1,000 per 12h, Room 3 Mini at ₹700 per 12h) and a 5-bed Devotee Community Hall (₹300 per bed per 12h).',
       url: `${origin}/`,
       logo: `${origin}/favicon-512x512.png`,
-      image: [`${origin}/hero-bg.jpg`, `${origin}/venkateshwara_bg.png`, `${origin}/favicon-512x512.png`],
+      image: [
+        `${origin}/images/rooms/room-1-1200.webp`,
+        `${origin}/images/rooms/room-2-1200.webp`,
+        `${origin}/images/rooms/room-3-1200.webp`,
+        `${origin}/images/rooms/hall-1200.webp`,
+        `${origin}/favicon-512x512.png`
+      ],
       telephone: PROPERTY_PHONE_E164,
       priceRange: '₹300 - ₹1,000',
       currenciesAccepted: 'INR',
@@ -48,10 +59,9 @@ export const buildLodgingStructuredData = (origin: string): Record<string, unkno
         addressCountry: 'IN'
       },
       amenityFeature: [
-        { '@type': 'LocationFeatureSpecification', name: '24/7 Hot Water Geyser', value: true },
-        { '@type': 'LocationFeatureSpecification', name: 'Inverter Power Backup', value: true },
+        { '@type': 'LocationFeatureSpecification', name: 'Hot Water Geyser', value: true },
+        { '@type': 'LocationFeatureSpecification', name: 'Ceiling Fans & Clean Linen', value: true },
         { '@type': 'LocationFeatureSpecification', name: 'Purified RO Drinking Water', value: true },
-        { '@type': 'LocationFeatureSpecification', name: 'Private Vehicle Parking', value: true },
         { '@type': 'LocationFeatureSpecification', name: '200m Walking Distance to Temple', value: true }
       ],
       containsPlace: [
@@ -88,6 +98,22 @@ export const buildLodgingStructuredData = (origin: string): Record<string, unkno
           }
         },
         {
+          '@type': 'HotelRoom',
+          name: room3.name,
+          description: room3.description,
+          occupancy: {
+            '@type': 'QuantitativeValue',
+            maxValue: room3.capacity.adults,
+            unitText: 'guests (compact private room for up to 2 adults)'
+          },
+          offers: {
+            '@type': 'Offer',
+            price: room3.pricePerDay,
+            priceCurrency: 'INR',
+            url: `${origin}/book/room-3`
+          }
+        },
+        {
           '@type': 'Room',
           name: hall.name,
           description: hall.description,
@@ -120,7 +146,7 @@ export const getSeoMetadataForPath = (
     return {
       title: 'Vadapalli Temple Accommodation | VDR — Venkata Durga Rooms',
       description:
-        'Book Venkata Durga Rooms (VDR) Vadapalli temple accommodation 200 meters from Sri Venkateswara Swamy Temple. Two private suites at ₹1,000 and 5 community hall beds at ₹300 per 12-hour slot.',
+        'Book Venkata Durga Rooms (VDR) Vadapalli temple accommodation 200 meters from Sri Venkateswara Swamy Temple. Room 1 & Room 2 (₹1,000), Room 3 Mini (₹700), and 5 community hall beds (₹300) per 12-hour slot.',
       canonicalPath: '/',
       noindex: forceNoindex,
       structuredData
@@ -131,7 +157,7 @@ export const getSeoMetadataForPath = (
     return {
       title: 'Vadapalli Rooms Near Sri Venkateswara Swamy Temple | VDR',
       description:
-        'Explore verified Vadapalli rooms at Venkata Durga Rooms (VDR), 200m from Sri Venkateswara Swamy Temple: Room 1 and Room 2 with attached bathrooms (₹1,000/12h) and Devotee Community Hall single beds (₹300/12h).',
+        'Explore verified Vadapalli rooms at Venkata Durga Rooms (VDR): Room 1 & Room 2 (₹1,000/12h), Room 3 Mini (₹700/12h), and Devotee Community Hall single beds (₹300/12h).',
       canonicalPath: '/rooms',
       noindex: forceNoindex,
       structuredData
@@ -141,13 +167,16 @@ export const getSeoMetadataForPath = (
   if (normalized.startsWith('/rooms/')) {
     const slug = normalized.replace('/rooms/', '').toLowerCase();
     const isHall = slug.includes('hall');
-    const isR2 = slug.includes('room-2') || slug.includes('room2');
+    const isR3 = slug.includes('room-3') || slug.includes('room3') || slug.includes('mini');
+    const isR2 = !isR3 && (slug.includes('room-2') || slug.includes('room2'));
     const unitTitle = isHall
       ? 'Devotee Community Hall (5 Single Beds)'
-      : isR2
-        ? 'Room 2 — Private Suite'
-        : 'Room 1 — Private Suite';
-    const canonicalSlug = isHall ? 'hall' : isR2 ? 'room-2' : 'room-1';
+      : isR3
+        ? 'Room 3 (Mini) — Compact Private Room'
+        : isR2
+          ? 'Room 2 — Private Suite'
+          : 'Room 1 — Private Suite';
+    const canonicalSlug = isHall ? 'hall' : isR3 ? 'room-3' : isR2 ? 'room-2' : 'room-1';
 
     return {
       title: `${unitTitle} | VDR — Venkata Durga Rooms Vadapalli`,
@@ -162,10 +191,28 @@ export const getSeoMetadataForPath = (
     return {
       title: 'Contact & Directions | VDR — Venkata Durga Rooms Vadapalli',
       description:
-        'Directions, verified phone helpline (+91 85550 85539), WhatsApp concierge, and temple darshan schedule for Venkata Durga Rooms (VDR) near Sri Venkateswara Swamy Temple, Vadapalli.',
+        `Directions, verified phone helplines (${PROPERTY_CONTACT_PHONES.map((p) => p.display).join(' / ')}), WhatsApp concierge (+91 72072 02844), and temple darshan schedule for Venkata Durga Rooms (VDR) near Sri Venkateswara Swamy Temple, Vadapalli.`,
       canonicalPath: '/contact',
       noindex: forceNoindex,
       structuredData
+    };
+  }
+
+  if (normalized.startsWith('/verify')) {
+    return {
+      title: 'Reservation Verification | VDR — Venkata Durga Rooms',
+      description: 'Verify a confirmed VDR sanctuary reservation pass.',
+      canonicalPath: '/verify',
+      noindex: true
+    };
+  }
+
+  if (normalized.startsWith('/reset-password') || normalized.startsWith('/verify-email')) {
+    return {
+      title: 'Owner Account Security | VDR — Venkata Durga Rooms',
+      description: 'Owner portal account verification and password reset.',
+      canonicalPath: normalized,
+      noindex: true
     };
   }
 

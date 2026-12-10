@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/authContextStore';
 import OwnerMfaPanel from './OwnerMfaPanel';
+import { downloadBookingPdf } from '../../utils/bookingPdf';
 
 interface BookingRecord {
   _id: string;
@@ -48,6 +49,7 @@ interface DashboardMetrics {
   confirmedBookings: number;
   room1Available: boolean;
   room2Available: boolean;
+  room3Available?: boolean;
   hallBedsAvailable: number;
   totalHallBeds: number;
   room1CurrentBooking?: {
@@ -59,6 +61,14 @@ interface DashboardMetrics {
     checkOut: string;
   } | null;
   room2CurrentBooking?: {
+    bookingId: string;
+    customerName: string;
+    phone: string;
+    status: string;
+    checkIn: string;
+    checkOut: string;
+  } | null;
+  room3CurrentBooking?: {
     bookingId: string;
     customerName: string;
     phone: string;
@@ -191,8 +201,15 @@ const OwnerDashboard: React.FC = () => {
   const [resendingVerification, setResendingVerification] = useState(false);
   const [verificationNotice, setVerificationNotice] = useState('');
   
-  // Detail Modal
+  // Detail Modal & Owner Security Password Form
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
+  const [downloadingBookingPdf, setDownloadingBookingPdf] = useState(false);
+  const [currentPasswordInput, setCurrentPasswordInput] = useState('');
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('');
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordStatusMsg, setPasswordStatusMsg] = useState('');
+  const [passwordStatusErr, setPasswordStatusErr] = useState('');
 
   const authHeaders = useCallback(
     (): Record<string, string> => ({
@@ -406,6 +423,12 @@ const OwnerDashboard: React.FC = () => {
     return accName.toLowerCase().includes('room 2');
   };
 
+  const isRoom3Booking = (b: BookingRecord) => {
+    if (b.accommodationType !== 'PRIVATE_ROOM') return false;
+    const accName = (b.accommodationId && typeof b.accommodationId === 'object' ? b.accommodationId.name : '') || '';
+    return /room\s*3|mini/i.test(accName);
+  };
+
   const hasBedNumber = (b: BookingRecord, bedNum: number) => {
     if (b.accommodationType !== 'HALL') return false;
     if (!Array.isArray(b.bedIds) || b.bedIds.length === 0) return false;
@@ -432,6 +455,7 @@ const OwnerDashboard: React.FC = () => {
 
       if (unitKey === 'ROOM_1') return isRoom1Booking(b);
       if (unitKey === 'ROOM_2') return isRoom2Booking(b);
+      if (unitKey === 'ROOM_3') return isRoom3Booking(b);
       if (unitKey === 'BED_1') return hasBedNumber(b, 1);
       if (unitKey === 'BED_2') return hasBedNumber(b, 2);
       if (unitKey === 'BED_3') return hasBedNumber(b, 3);
@@ -449,6 +473,7 @@ const OwnerDashboard: React.FC = () => {
 
       if (unitKey === 'ROOM_1') return isRoom1Booking(b);
       if (unitKey === 'ROOM_2') return isRoom2Booking(b);
+      if (unitKey === 'ROOM_3') return isRoom3Booking(b);
       if (unitKey === 'BED_1') return hasBedNumber(b, 1);
       if (unitKey === 'BED_2') return hasBedNumber(b, 2);
       if (unitKey === 'BED_3') return hasBedNumber(b, 3);
@@ -466,6 +491,7 @@ const OwnerDashboard: React.FC = () => {
 
       if (unitKey === 'ROOM_1') return isRoom1Booking(b);
       if (unitKey === 'ROOM_2') return isRoom2Booking(b);
+      if (unitKey === 'ROOM_3') return isRoom3Booking(b);
       if (unitKey === 'BED_1') return hasBedNumber(b, 1);
       if (unitKey === 'BED_2') return hasBedNumber(b, 2);
       if (unitKey === 'BED_3') return hasBedNumber(b, 3);
@@ -485,6 +511,7 @@ const OwnerDashboard: React.FC = () => {
     let matchesRoom = true;
     if (roomFilter === 'ROOM_1') matchesRoom = isRoom1Booking(b);
     else if (roomFilter === 'ROOM_2') matchesRoom = isRoom2Booking(b);
+    else if (roomFilter === 'ROOM_3') matchesRoom = isRoom3Booking(b);
     else if (roomFilter === 'HALL_ALL') matchesRoom = b.accommodationType === 'HALL';
     else if (roomFilter === 'BED_1') matchesRoom = hasBedNumber(b, 1);
     else if (roomFilter === 'BED_2') matchesRoom = hasBedNumber(b, 2);
@@ -643,6 +670,12 @@ const OwnerDashboard: React.FC = () => {
                 {metrics.room2Available ? '🟢 Available' : '🔴 Occupied/Held'}
               </p>
             </div>
+            <div className="card" style={{ padding: '1rem', borderLeft: `4px solid ${metrics.room3Available ? '#15803D' : '#B91C1C'}` }}>
+              <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>Room 3 (Mini)</span>
+              <p style={{ fontSize: '1.1rem', fontWeight: 700, color: metrics.room3Available ? '#15803D' : '#B91C1C', marginTop: '0.5rem' }}>
+                {metrics.room3Available ? '🟢 Available' : '🔴 Occupied/Held'}
+              </p>
+            </div>
             <div className="card" style={{ padding: '1rem', borderLeft: '4px solid var(--color-secondary)' }}>
               <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>Hall Beds Free</span>
               <p style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--color-secondary)', marginTop: '0.25rem' }}>
@@ -662,7 +695,7 @@ const OwnerDashboard: React.FC = () => {
                 <span>🛕</span> Live Room & Bed Booking Board
               </h2>
               <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                Overview of what units customers can book (Room 1, Room 2 & Hall Beds 1–5) and real-time live customer occupancy.
+                Overview of what units customers can book (Room 1, Room 2, Room 3 Mini &amp; Hall Beds 1–5) and real-time live customer occupancy.
               </p>
             </div>
             <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', fontSize: '0.78rem', fontWeight: 700 }}>
@@ -681,15 +714,16 @@ const OwnerDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Section A: Private Rooms (Room 1 & Room 2) */}
+          {/* Section A: Private Rooms (Room 1, Room 2 & Room 3 Mini) */}
           <div style={{ marginBottom: '1.25rem' }}>
             <h3 style={{ fontSize: '0.9rem', color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', margin: '0 0 0.75rem 0', fontWeight: 700 }}>
-              Private AC Rooms (2 Units • ₹1,000 / 12h)
+              Private Rooms (3 Units • ₹700 – ₹1,000 / 12h)
             </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '1rem' }}>
               {[
-                { key: 'ROOM_1' as const, name: 'Room 1', price: 1000, desc: 'AC Deluxe • Attached Bath • Max 2 Adults + 2 Kids' },
-                { key: 'ROOM_2' as const, name: 'Room 2', price: 1000, desc: 'AC Deluxe • Attached Bath • Max 2 Adults + 2 Kids' }
+                { key: 'ROOM_1' as const, name: 'Room 1', price: 1000, desc: 'Private Suite • Attached Bath • Max 2 Adults + 2 Kids' },
+                { key: 'ROOM_2' as const, name: 'Room 2', price: 1000, desc: 'Private Suite • Attached Bath • Max 2 Adults + 2 Kids' },
+                { key: 'ROOM_3' as const, name: 'Room 3 (Mini)', price: 700, desc: 'Compact Room • Shared Bath • Max 2 Adults' }
               ].map(room => {
                 const activeData = getActiveUnitBooking(room.key);
                 const b = activeData?.booking;
@@ -1029,9 +1063,10 @@ const OwnerDashboard: React.FC = () => {
                   value={roomFilter}
                   onChange={(e) => setRoomFilter(e.target.value)}
                 >
-                  <option value="ALL">All Rooms & Beds (7 Units)</option>
-                  <option value="ROOM_1">🛏️ Room 1 (Private AC Deluxe)</option>
-                  <option value="ROOM_2">🛏️ Room 2 (Private AC Deluxe)</option>
+                  <option value="ALL">All Rooms &amp; Beds (8 Units)</option>
+                  <option value="ROOM_1">🛏️ Room 1 (Private • ₹1,000)</option>
+                  <option value="ROOM_2">🛏️ Room 2 (Private • ₹1,000)</option>
+                  <option value="ROOM_3">🛏️ Room 3 (Mini • ₹700)</option>
                   <option value="HALL_ALL">🛌 Shared Hall (All Beds)</option>
                   <option value="BED_1">🛌 Hall Bed #1</option>
                   <option value="BED_2">🛌 Hall Bed #2</option>
@@ -1108,6 +1143,22 @@ const OwnerDashboard: React.FC = () => {
                 }}
               >
                 🛏️ Room 2 ({bookings.filter(isRoom2Booking).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoomFilter('ROOM_3')}
+                style={{
+                  padding: '0.25rem 0.65rem',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  borderRadius: '16px',
+                  border: `1.5px solid ${roomFilter === 'ROOM_3' ? '#701A1E' : '#CBD5E0'}`,
+                  backgroundColor: roomFilter === 'ROOM_3' ? '#701A1E' : '#FFFFFF',
+                  color: roomFilter === 'ROOM_3' ? '#FFFFFF' : '#4A5568',
+                  cursor: 'pointer'
+                }}
+              >
+                🛏️ Room 3 (Mini) ({bookings.filter(isRoom3Booking).length})
               </button>
               <button
                 type="button"
@@ -1436,18 +1487,20 @@ const OwnerDashboard: React.FC = () => {
                 🛏️ Room & Bed Inventory Controls & Live Occupancy
               </h2>
               <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: 0 }}>
-                Manage what rooms customers can book (Room 1, Room 2, and Hall Beds 1–5), toggle maintenance availability, and inspect who currently booked each unit.
+                Manage what rooms customers can book (Room 1, Room 2, Room 3 Mini, and Hall Beds 1–5), toggle maintenance availability, and inspect who currently booked each unit.
               </p>
             </div>
 
             {/* Section 1: Private Rooms */}
             <h3 style={{ fontSize: '1rem', color: 'var(--color-primary)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.85rem', fontWeight: 800 }}>
-              Private AC Deluxe Rooms (Room 1 & Room 2 • ₹1,000 / 12h)
+              Private Rooms &amp; Devotee Hall Units
             </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.25rem', marginBottom: '2.25rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem', marginBottom: '2.25rem' }}>
               {inventory?.accommodations.map((acc) => {
-                const isR1 = acc.name.toLowerCase().includes('room 1');
-                const unitKey = isR1 ? ('ROOM_1' as const) : ('ROOM_2' as const);
+                const lowerAcc = acc.name.toLowerCase();
+                const isR1 = lowerAcc.includes('room 1');
+                const isR3 = /room\s*3|mini/i.test(lowerAcc);
+                const unitKey = isR1 ? ('ROOM_1' as const) : isR3 ? ('ROOM_3' as const) : ('ROOM_2' as const);
                 const activeData = getActiveUnitBooking(unitKey);
                 const b = activeData?.booking;
                 const state = activeData?.state;
@@ -1461,10 +1514,10 @@ const OwnerDashboard: React.FC = () => {
                           <h4 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--color-primary)' }}>{acc.name}</h4>
                         </div>
                         <p style={{ margin: '0.25rem 0', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                          ₹{acc.pricePerDay} / 12h block • Attached Bathroom • AC Deluxe
+                          ₹{acc.pricePerDay} / 12h block • {acc.type === 'HALL' ? 'Shared Hall Bathroom' : isR3 ? 'Shared Bathroom • Compact' : 'Attached Bathroom'}
                         </p>
                         <p style={{ margin: '0.15rem 0', color: '#64748B', fontSize: '0.8rem' }}>
-                          👥 Allowed: Max 2 Adults + up to 2 Children under 15
+                          👥 Allowed: {acc.type === 'HALL' ? '5 Individual Beds' : isR3 ? 'Max 2 Adults' : 'Max 2 Adults + up to 2 Children under 15'}
                         </p>
                       </div>
 
@@ -1821,6 +1874,139 @@ const OwnerDashboard: React.FC = () => {
               </button>
             </form>
 
+            {/* Owner Account Credentials & Password Change */}
+            <div
+              style={{
+                marginTop: '2.25rem',
+                padding: '1.5rem',
+                borderRadius: '8px',
+                border: '1px solid var(--border-color)',
+                backgroundColor: '#FFFFFF'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.08rem', color: 'var(--color-primary)' }}>
+                    Owner Account &amp; Password Management
+                  </h3>
+                  <p style={{ margin: '0.25rem 0 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                    Email: <strong>{owner?.email || 'Not set'}</strong> • Role: <strong>{owner?.role || 'OWNER'}</strong>{' '}
+                    {owner?.isEmailVerified ? '(Verified)' : '(Unverified)'}
+                  </p>
+                </div>
+                {owner && !owner.isEmailVerified && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={resendingVerification}
+                    onClick={async () => {
+                      setResendingVerification(true);
+                      const res = await resendVerification();
+                      setVerificationNotice(res.message);
+                      setResendingVerification(false);
+                    }}
+                    style={{ fontSize: '0.78rem', padding: '0.45rem 0.9rem' }}
+                  >
+                    {resendingVerification ? 'Sending...' : 'Send Email Verification'}
+                  </button>
+                )}
+              </div>
+
+              {passwordStatusErr && (
+                <div role="alert" style={{ marginBottom: '0.85rem', padding: '0.65rem 0.85rem', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C', borderRadius: '4px', fontSize: '0.84rem' }}>
+                  {passwordStatusErr}
+                </div>
+              )}
+              {passwordStatusMsg && (
+                <div role="status" style={{ marginBottom: '0.85rem', padding: '0.65rem 0.85rem', backgroundColor: '#F0FDF4', border: '1px solid #BBF7D0', color: '#15803D', borderRadius: '4px', fontSize: '0.84rem' }}>
+                  {passwordStatusMsg}
+                </div>
+              )}
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setPasswordStatusErr('');
+                  setPasswordStatusMsg('');
+                  if (newPasswordInput !== confirmNewPasswordInput) {
+                    setPasswordStatusErr('New password and confirmation do not match.');
+                    return;
+                  }
+                  setPasswordSaving(true);
+                  try {
+                    const res = await fetch(`${API_BASE}/admin/change-password`, {
+                      method: 'POST',
+                      headers: authHeaders(),
+                      credentials: 'include',
+                      body: JSON.stringify({
+                        currentPassword: currentPasswordInput,
+                        newPassword: newPasswordInput
+                      })
+                    });
+                    const json = await res.json();
+                    if (!res.ok || !json.success) {
+                      setPasswordStatusErr(json.message || 'Unable to update owner password.');
+                      return;
+                    }
+                    setPasswordStatusMsg(json.message || 'Password updated cleanly.');
+                    setCurrentPasswordInput('');
+                    setNewPasswordInput('');
+                    setConfirmNewPasswordInput('');
+                  } catch {
+                    setPasswordStatusErr('Network error while updating password.');
+                  } finally {
+                    setPasswordSaving(false);
+                  }
+                }}
+                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.85rem', alignItems: 'end' }}
+              >
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.3rem' }}>
+                    Current Password
+                  </label>
+                  <input
+                    type="password"
+                    className="input-field"
+                    value={currentPasswordInput}
+                    onChange={(e) => setCurrentPasswordInput(e.target.value)}
+                    required
+                    autoComplete="current-password"
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.3rem' }}>
+                    New Password (8+ chars, mixed case, digit, symbol)
+                  </label>
+                  <input
+                    type="password"
+                    className="input-field"
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.3rem' }}>
+                    Confirm New Password
+                  </label>
+                  <input
+                    type="password"
+                    className="input-field"
+                    value={confirmNewPasswordInput}
+                    onChange={(e) => setConfirmNewPasswordInput(e.target.value)}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                  />
+                </div>
+                <button type="submit" className="btn btn-secondary" disabled={passwordSaving} style={{ height: '42px' }}>
+                  {passwordSaving ? 'Updating...' : 'Change Password'}
+                </button>
+              </form>
+            </div>
+
             <OwnerMfaPanel authHeaders={authHeaders} />
           </div>
         )}
@@ -1906,7 +2092,28 @@ const OwnerDashboard: React.FC = () => {
                 <div><strong>Submitted At:</strong> {new Date(selectedBooking.createdAt).toLocaleString()}</div>
               </div>
 
-              <div style={{ marginTop: '1.5rem', display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+              <div style={{ marginTop: '1.5rem', display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                {selectedBooking.bookingStatus === 'CONFIRMED' && selectedBooking.paymentStatus === 'VERIFIED' && (
+                  <button
+                    type="button"
+                    disabled={downloadingBookingPdf}
+                    onClick={async () => {
+                      setDownloadingBookingPdf(true);
+                      try {
+                        await downloadBookingPdf({
+                          bookingId: selectedBooking.bookingId,
+                          authHeaders: authHeaders()
+                        });
+                      } finally {
+                        setDownloadingBookingPdf(false);
+                      }
+                    }}
+                    className="btn btn-secondary"
+                    style={{ padding: '0.5rem 1rem' }}
+                  >
+                    {downloadingBookingPdf ? 'Preparing PDF...' : '📄 Download Booking PDF'}
+                  </button>
+                )}
                 <a href={`tel:${selectedBooking.phone}`} className="btn btn-primary" style={{ padding: '0.5rem 1rem' }}>
                   📞 Call Customer
                 </a>

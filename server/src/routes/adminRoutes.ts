@@ -1,10 +1,12 @@
 import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { Booking } from '../models/Booking';
 import { Accommodation } from '../models/Accommodation';
 import { Bed } from '../models/Bed';
+import { sortAccommodationsCanonical } from '../utils/accommodationOrder';
 import { Settings } from '../models/Settings';
 import { Owner } from '../models/Owner';
 import { PaymentAuditLog } from '../models/PaymentAuditLog';
@@ -24,6 +26,7 @@ import {
   handleServerError
 } from '../utils/security';
 import { EmailService } from '../services/emailService';
+import { resolveOwnerAlertEmail } from '../config/propertyContacts';
 import { securityLogger, getClientIp } from '../utils/securityLogger';
 import {
   AdminLoginSchema,
@@ -713,12 +716,14 @@ router.get('/dashboard', requireOwnerAuth, async (req: AuthenticatedRequest, res
 
     const room1 = accommodations.find(a => a.name.toLowerCase().includes('room 1'));
     const room2 = accommodations.find(a => a.name.toLowerCase().includes('room 2'));
+    const room3 = accommodations.find(a => /room\s*3|mini/i.test(a.name));
 
     const room1Available = room1 ? !occupiedAccomIds.has(room1._id.toString()) && room1.active : false;
     const room2Available = room2 ? !occupiedAccomIds.has(room2._id.toString()) && room2.active : false;
+    const room3Available = room3 ? !occupiedAccomIds.has(room3._id.toString()) && room3.active : false;
     const hallBedsAvailable = beds.filter(b => b.active && !occupiedBedIds.has(b._id.toString())).length;
 
-    // Active or upcoming booking metadata for Room 1 & Room 2
+    // Active or upcoming booking metadata for Room 1, Room 2 & Room 3 (Mini)
     const room1Booking = room1 ? activeConfirmedCurrent.find(b => {
       const accId = (b.accommodationId?._id || b.accommodationId)?.toString();
       return accId === room1._id.toString();
@@ -727,6 +732,11 @@ router.get('/dashboard', requireOwnerAuth, async (req: AuthenticatedRequest, res
     const room2Booking = room2 ? activeConfirmedCurrent.find(b => {
       const accId = (b.accommodationId?._id || b.accommodationId)?.toString();
       return accId === room2._id.toString();
+    }) : null;
+
+    const room3Booking = room3 ? activeConfirmedCurrent.find(b => {
+      const accId = (b.accommodationId?._id || b.accommodationId)?.toString();
+      return accId === room3._id.toString();
     }) : null;
 
     const bedOccupancies = beds.map(bed => {
@@ -764,6 +774,7 @@ router.get('/dashboard', requireOwnerAuth, async (req: AuthenticatedRequest, res
         confirmedBookings,
         room1Available,
         room2Available,
+        room3Available,
         hallBedsAvailable,
         totalHallBeds: beds.length || 5,
         room1CurrentBooking: room1Booking ? {
@@ -781,6 +792,14 @@ router.get('/dashboard', requireOwnerAuth, async (req: AuthenticatedRequest, res
           status: room2Booking.bookingStatus,
           checkIn: room2Booking.checkIn,
           checkOut: room2Booking.checkOut
+        } : null,
+        room3CurrentBooking: room3Booking ? {
+          bookingId: room3Booking.bookingId,
+          customerName: room3Booking.customerName,
+          phone: room3Booking.phone,
+          status: room3Booking.bookingStatus,
+          checkIn: room3Booking.checkIn,
+          checkOut: room3Booking.checkOut
         } : null,
         bedOccupancies
       }
@@ -877,6 +896,9 @@ router.patch('/bookings/:id/confirm', requireOwnerAuth, async (req: Authenticate
     booking.bookingStatus = 'CONFIRMED';
     booking.paymentStatus = 'VERIFIED';
     booking.confirmedAt = new Date();
+    if (!booking.verificationToken) {
+      booking.verificationToken = crypto.randomBytes(24).toString('base64url');
+    }
     await booking.save();
 
     res.json({
@@ -1011,10 +1033,11 @@ router.delete('/bookings/:id', requireOwnerAuth, async (req: AuthenticatedReques
 // GET /api/admin/inventory
 router.get('/inventory', requireOwnerAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const [accommodations, beds] = await Promise.all([
+    const [rawAccommodations, beds] = await Promise.all([
       Accommodation.find(),
-      Bed.find().populate('accommodationId', 'name')
+      Bed.find().populate('accommodationId', 'name').sort({ bedNumber: 1 })
     ]);
+    const accommodations = sortAccommodationsCanonical(rawAccommodations);
 
     res.json({
       success: true,
@@ -1160,7 +1183,7 @@ router.put('/settings', requireOwnerAuth, async (req: AuthenticatedRequest, res:
     // 4. Send Security Alert to Owner
     if (isChangingPaymentRouting) {
       await EmailService.sendSecurityAlert(
-        req.owner.email || process.env.ADMIN_EMAIL || 'owner@vadapallitemple.com',
+        req.owner.email || resolveOwnerAlertEmail(),
         'SECURITY ALERT: Payment & UPI Settings Updated',
         `Payment configuration was modified by owner "${req.owner.username}" from IP: ${clientIp}. If this was not you, please rotate your password immediately.`
       );
@@ -1172,6 +1195,9 @@ router.put('/settings', requireOwnerAuth, async (req: AuthenticatedRequest, res:
     }
     if (req.body.room2Price) {
       await Accommodation.updateOne({ name: /Room 2/i }, { pricePerDay: Number(req.body.room2Price) });
+    }
+    if (req.body.room3Price) {
+      await Accommodation.updateOne({ name: /Room\s*3|Mini/i }, { pricePerDay: Number(req.body.room3Price) });
     }
     if (req.body.hallBedPrice) {
       await Accommodation.updateOne({ type: 'HALL' }, { pricePerDay: Number(req.body.hallBedPrice) });

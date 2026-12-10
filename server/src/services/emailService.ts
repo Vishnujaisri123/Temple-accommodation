@@ -20,7 +20,9 @@ export class EmailService {
     console.log(`📧 [EMAIL SERVICE] Email Verification Sent`);
     console.log(`Recipient: ${masked}`);
     console.log(`Expires: In 24 hours`);
-    console.log(`Verification URL: ${verificationUrl}`);
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`Verification URL: ${verificationUrl}`);
+    }
     console.log(`======================================================\n`);
 
     // In production with SMTP configured, this hooks into your transactional provider.
@@ -38,7 +40,9 @@ export class EmailService {
     console.log(`🔐 [EMAIL SERVICE] Password Reset Request`);
     console.log(`Recipient: ${masked}`);
     console.log(`Expires: In 15 minutes (Strict Single-Use)`);
-    console.log(`Reset URL: ${resetUrl}`);
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`Reset URL: ${resetUrl}`);
+    }
     console.log(`======================================================\n`);
 
     return true;
