@@ -1,0 +1,1052 @@
+/* ============================================================================
+   Venkata Durga Rooms (VDR) — Owner Management Portal Stylesheet
+   Palette: Deep Charcoal Sidebar (#161310) + Warm Ivory Canvas (#F7F4ED) + Antique Gold (#A58A5C / #C59B43)
+   ============================================================================ */
+
+.vdr-portal {
+  --vdr-sidebar-bg: #161310;
+  --vdr-sidebar-elevated: #211c17;
+  --vdr-sidebar-border: rgba(197, 155, 67, 0.22);
+  --vdr-canvas: #f7f4ed;
+  --vdr-surface: #fffdf9;
+  --vdr-surface-pure: #ffffff;
+  --vdr-surface-muted: #f2ece0;
+  --vdr-border: #e8dfd0;
+  --vdr-border-strong: #d5c7b0;
+  --vdr-brown: #49382b;
+  --vdr-charcoal: #262521;
+  --vdr-muted: #68635b;
+  --vdr-gold: #a58a5c;
+  --vdr-gold-bright: #c59b43;
+  --vdr-gold-light: #e2b857;
+  --vdr-gold-tint: rgba(197, 155, 67, 0.12);
+
+  --vdr-green: #166534;
+  --vdr-green-bg: #dcfce7;
+  --vdr-green-border: #86efac;
+  --vdr-amber: #92400e;
+  --vdr-amber-bg: #fef3c7;
+  --vdr-amber-border: #fcd34d;
+  --vdr-blue: #1e40af;
+  --vdr-blue-bg: #dbeafe;
+  --vdr-blue-border: #93c5fd;
+  --vdr-red: #991b1b;
+  --vdr-red-bg: #fee2e2;
+  --vdr-red-border: #fca5a5;
+  --vdr-slate: #475569;
+  --vdr-slate-bg: #f1f5f9;
+  --vdr-slate-border: #cbd5e1;
+
+  display: flex;
+  min-height: calc(100vh - 72px);
+  background-color: var(--vdr-canvas);
+  color: var(--vdr-charcoal);
+  font-family: var(--font-family, 'Outfit', system-ui, sans-serif);
+  position: relative;
+}
+
+.vdr-portal *,
+.vdr-portal *::before,
+.vdr-portal *::after {
+  box-sizing: border-box;
+}
+
+.vdr-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus visibility */
+.vdr-portal button:focus-visible,
+.vdr-portal a:focus-visible,
+.vdr-portal input:focus-visible,
+.vdr-portal select:focus-visible,
+.vdr-portal textarea:focus-visible {
+  outline: 2px solid var(--vdr-gold-bright);
+  outline-offset: 2px;
+}
+
+/* ============================================================================
+   Charcoal Sidebar
+   ============================================================================ */
+.vdr-sidebar {
+  width: 268px;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #161310 0%, #1d1814 100%);
+  color: #f7f4ed;
+  border-right: 1px solid var(--vdr-sidebar-border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 1.25rem 1rem;
+  position: sticky;
+  top: 72px;
+  height: calc(100vh - 72px);
+  overflow-y: auto;
+  z-index: 35;
+}
+
+.vdr-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.4rem 0.5rem 1rem;
+  border-bottom: 1px solid rgba(197, 155, 67, 0.2);
+  margin-bottom: 1rem;
+}
+
+.vdr-sidebar-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid var(--vdr-gold-bright);
+  background-color: #0a0908;
+  flex-shrink: 0;
+}
+
+.vdr-sidebar-title {
+  margin: 0;
+  font-family: var(--font-display, 'Cinzel', Georgia, serif);
+  font-size: 1rem;
+  letter-spacing: 0.14em;
+  color: var(--vdr-gold-light);
+  line-height: 1.2;
+}
+
+.vdr-sidebar-subtitle {
+  margin: 0.2rem 0 0;
+  font-size: 0.72rem;
+  color: rgba(247, 244, 237, 0.72);
+  letter-spacing: 0.04em;
+}
+
+.vdr-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.vdr-nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(247, 244, 237, 0.82);
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.vdr-nav-item:hover {
+  background-color: rgba(197, 155, 67, 0.1);
+  color: #fffdf9;
+}
+
+.vdr-nav-item.is-active {
+  background: linear-gradient(90deg, rgba(197, 155, 67, 0.22) 0%, rgba(197, 155, 67, 0.08) 100%);
+  border-color: rgba(197, 155, 67, 0.45);
+  color: var(--vdr-gold-light);
+  font-weight: 600;
+}
+
+.vdr-nav-item-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.vdr-nav-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.12rem 0.48rem;
+  border-radius: 9999px;
+  background-color: rgba(247, 244, 237, 0.12);
+  color: #f7f4ed;
+  font-variant-numeric: tabular-nums;
+}
+
+.vdr-nav-item.is-active .vdr-nav-badge {
+  background-color: var(--vdr-gold-bright);
+  color: #161310;
+}
+
+.vdr-sidebar-footer {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(197, 155, 67, 0.2);
+}
+
+.vdr-owner-card {
+  background-color: var(--vdr-sidebar-elevated);
+  border: 1px solid rgba(197, 155, 67, 0.24);
+  border-radius: 4px;
+  padding: 0.75rem 0.85rem;
+}
+
+.vdr-owner-name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #fffdf9;
+  margin: 0;
+  word-break: break-word;
+}
+
+.vdr-owner-email {
+  font-size: 0.74rem;
+  color: rgba(247, 244, 237, 0.68);
+  margin: 0.15rem 0 0.5rem;
+  word-break: break-all;
+}
+
+.vdr-verified-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.15rem 0.45rem;
+  border-radius: 3px;
+}
+
+.vdr-verified-pill.is-verified {
+  background-color: rgba(22, 101, 52, 0.28);
+  color: #bbf7d0;
+  border: 1px solid rgba(134, 239, 172, 0.35);
+}
+
+.vdr-verified-pill.is-unverified {
+  background-color: rgba(146, 64, 14, 0.3);
+  color: #fde68a;
+  border: 1px solid rgba(252, 211, 77, 0.35);
+}
+
+.vdr-sidebar-close-btn {
+  display: none;
+  background: transparent;
+  border: 1px solid rgba(247, 244, 237, 0.25);
+  color: #f7f4ed;
+  border-radius: 4px;
+  padding: 0.28rem 0.55rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+/* ============================================================================
+   Main Shell & Compact Header
+   ============================================================================ */
+.vdr-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.vdr-topbar {
+  background-color: var(--vdr-surface);
+  border-bottom: 1px solid var(--vdr-border);
+  padding: 0.9rem 1.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.vdr-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.vdr-menu-toggle {
+  display: none;
+  align-items: center;
+  gap: 0.4rem;
+  background-color: var(--vdr-sidebar-bg);
+  color: var(--vdr-gold-light);
+  border: 1px solid var(--vdr-gold-bright);
+  border-radius: 4px;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vdr-eyebrow {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--vdr-gold);
+  font-weight: 600;
+  margin: 0;
+}
+
+.vdr-section-title {
+  margin: 0.1rem 0 0;
+  font-family: var(--font-serif, 'Cormorant Garamond', Georgia, serif);
+  font-size: 1.55rem;
+  font-weight: 600;
+  color: var(--vdr-brown);
+  line-height: 1.15;
+}
+
+.vdr-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.vdr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.95rem;
+  font-size: 0.83rem;
+  font-weight: 600;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease;
+  white-space: nowrap;
+}
+
+.vdr-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.vdr-btn-gold {
+  background-color: var(--vdr-sidebar-bg);
+  color: var(--vdr-gold-light);
+  border-color: var(--vdr-gold-bright);
+}
+
+.vdr-btn-gold:hover:not(:disabled) {
+  background-color: #26201a;
+}
+
+.vdr-btn-primary {
+  background-color: var(--vdr-brown);
+  color: #fffdf9;
+  border-color: var(--vdr-brown);
+}
+
+.vdr-btn-primary:hover:not(:disabled) {
+  background-color: #36291f;
+}
+
+.vdr-btn-outline {
+  background-color: var(--vdr-surface-pure);
+  color: var(--vdr-brown);
+  border-color: var(--vdr-border-strong);
+}
+
+.vdr-btn-outline:hover:not(:disabled) {
+  background-color: var(--vdr-surface-muted);
+}
+
+.vdr-btn-success {
+  background-color: #166534;
+  color: #ffffff;
+}
+
+.vdr-btn-success:hover:not(:disabled) {
+  background-color: #14532d;
+}
+
+.vdr-btn-danger {
+  background-color: var(--vdr-red-bg);
+  color: var(--vdr-red);
+  border-color: var(--vdr-red-border);
+}
+
+.vdr-btn-danger:hover:not(:disabled) {
+  background-color: #fecaca;
+}
+
+.vdr-btn-sm {
+  padding: 0.35rem 0.7rem;
+  font-size: 0.77rem;
+}
+
+.vdr-mobile-tabs {
+  display: none;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding: 0.65rem 1rem;
+  background-color: var(--vdr-surface);
+  border-bottom: 1px solid var(--vdr-border);
+  -webkit-overflow-scrolling: touch;
+}
+
+.vdr-mobile-tab {
+  padding: 0.42rem 0.8rem;
+  border-radius: 9999px;
+  border: 1px solid var(--vdr-border-strong);
+  background-color: var(--vdr-surface-pure);
+  color: var(--vdr-brown);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.vdr-mobile-tab.is-active {
+  background-color: var(--vdr-sidebar-bg);
+  color: var(--vdr-gold-light);
+  border-color: var(--vdr-gold-bright);
+}
+
+.vdr-content {
+  padding: 1.5rem 1.75rem 2.5rem;
+  max-width: 1320px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.35rem;
+}
+
+/* ============================================================================
+   Panels, KPI Strip, Banners & Badges
+   ============================================================================ */
+.vdr-panel {
+  background-color: var(--vdr-surface);
+  border: 1px solid var(--vdr-border);
+  border-radius: 4px;
+  padding: 1.35rem;
+  box-shadow: 0 2px 10px rgba(38, 37, 33, 0.03);
+}
+
+.vdr-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.9rem;
+  margin-bottom: 1.1rem;
+  border-bottom: 1px solid var(--vdr-border);
+}
+
+.vdr-panel-title {
+  margin: 0;
+  font-family: var(--font-serif, 'Cormorant Garamond', Georgia, serif);
+  font-size: 1.32rem;
+  font-weight: 600;
+  color: var(--vdr-brown);
+}
+
+.vdr-panel-subtitle {
+  margin: 0.22rem 0 0;
+  font-size: 0.85rem;
+  color: var(--vdr-muted);
+}
+
+.vdr-banner {
+  padding: 0.8rem 1rem;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.vdr-banner-error {
+  background-color: #fef2f2;
+  border: 1px solid var(--vdr-red-border);
+  color: var(--vdr-red);
+}
+
+.vdr-banner-success {
+  background-color: #f0fdf4;
+  border: 1px solid var(--vdr-green-border);
+  color: var(--vdr-green);
+}
+
+.vdr-banner-info {
+  background-color: var(--vdr-surface-muted);
+  border: 1px solid var(--vdr-border-strong);
+  color: var(--vdr-brown);
+}
+
+.vdr-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.vdr-kpi-card {
+  background-color: var(--vdr-surface-pure);
+  border: 1px solid var(--vdr-border);
+  border-top: 3px solid var(--vdr-gold-bright);
+  border-radius: 4px;
+  padding: 1.1rem 1.15rem;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.vdr-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(38, 37, 33, 0.06);
+  border-color: var(--vdr-gold-bright);
+}
+
+.vdr-kpi-label {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--vdr-muted);
+  font-weight: 600;
+}
+
+.vdr-kpi-value {
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--vdr-brown);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.vdr-kpi-cta {
+  font-size: 0.76rem;
+  color: var(--vdr-gold);
+  font-weight: 600;
+  margin-top: 0.15rem;
+}
+
+.vdr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.2rem 0.58rem;
+  border-radius: 3px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  border: 1px solid transparent;
+  line-height: 1.3;
+}
+
+.vdr-pill-available {
+  background-color: var(--vdr-green-bg);
+  color: var(--vdr-green);
+  border-color: var(--vdr-green-border);
+}
+
+.vdr-pill-occupied {
+  background-color: var(--vdr-red-bg);
+  color: var(--vdr-red);
+  border-color: var(--vdr-red-border);
+}
+
+.vdr-pill-held {
+  background-color: var(--vdr-amber-bg);
+  color: var(--vdr-amber);
+  border-color: var(--vdr-amber-border);
+}
+
+.vdr-pill-inactive {
+  background-color: var(--vdr-slate-bg);
+  color: var(--vdr-slate);
+  border-color: var(--vdr-slate-border);
+}
+
+.vdr-pill-info {
+  background-color: var(--vdr-blue-bg);
+  color: var(--vdr-blue);
+  border-color: var(--vdr-blue-border);
+}
+
+/* ============================================================================
+   Overview Occupancy Board & Upcoming Arrivals
+   ============================================================================ */
+.vdr-rooms-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.vdr-beds-board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.vdr-unit-card {
+  background-color: var(--vdr-surface-pure);
+  border: 1px solid var(--vdr-border);
+  border-radius: 4px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+
+.vdr-unit-card.state-occupied {
+  border-left: 4px solid #dc2626;
+}
+
+.vdr-unit-card.state-held {
+  border-left: 4px solid #d97706;
+}
+
+.vdr-unit-card.state-available {
+  border-left: 4px solid #16a34a;
+}
+
+.vdr-unit-card.state-inactive {
+  border-left: 4px solid #64748b;
+  background-color: #f8fafc;
+}
+
+.vdr-unit-box {
+  background-color: var(--vdr-surface);
+  border: 1px solid var(--vdr-border);
+  border-radius: 4px;
+  padding: 0.7rem;
+  font-size: 0.8rem;
+}
+
+.vdr-arrivals-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 0.85rem;
+}
+
+.vdr-arrival-item {
+  background-color: var(--vdr-surface-pure);
+  border: 1px solid var(--vdr-border);
+  border-left: 3px solid var(--vdr-gold-bright);
+  border-radius: 4px;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+/* ============================================================================
+   Filters, Bookings & Payments
+   ============================================================================ */
+.vdr-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.5fr) repeat(4, minmax(140px, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.vdr-field label {
+  display: block;
+  font-size: 0.73rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--vdr-muted);
+  margin-bottom: 0.3rem;
+}
+
+.vdr-input {
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.86rem;
+  color: var(--vdr-charcoal);
+  background-color: var(--vdr-surface-pure);
+  border: 1px solid var(--vdr-border-strong);
+  border-radius: 4px;
+  font-family: inherit;
+}
+
+.vdr-chip-row {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin: 0.95rem 0 1.15rem;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--vdr-border);
+}
+
+.vdr-chip {
+  padding: 0.3rem 0.72rem;
+  border-radius: 9999px;
+  border: 1px solid var(--vdr-border-strong);
+  background-color: var(--vdr-surface-pure);
+  color: var(--vdr-brown);
+  font-size: 0.77rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.vdr-chip.is-active {
+  background-color: var(--vdr-sidebar-bg);
+  color: var(--vdr-gold-light);
+  border-color: var(--vdr-gold-bright);
+}
+
+.vdr-booking-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.vdr-booking-row {
+  background-color: var(--vdr-surface-pure);
+  border: 1px solid var(--vdr-border);
+  border-radius: 4px;
+  padding: 1.1rem 1.2rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.vdr-booking-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  justify-content: flex-end;
+  max-width: 340px;
+}
+
+/* ============================================================================
+   Payments Chart & Revenue
+   ============================================================================ */
+.vdr-chart-wrap {
+  background-color: var(--vdr-surface-pure);
+  border: 1px solid var(--vdr-border);
+  border-radius: 4px;
+  padding: 1.15rem;
+  margin-bottom: 1.15rem;
+}
+
+.vdr-chart-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+  height: 180px;
+  padding: 0.75rem 0.25rem 0.35rem;
+  border-bottom: 1px solid var(--vdr-border);
+  overflow-x: auto;
+}
+
+.vdr-chart-col {
+  flex: 1 1 54px;
+  min-width: 48px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.vdr-chart-bar {
+  width: 100%;
+  max-width: 42px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, var(--vdr-gold-bright) 0%, var(--vdr-brown) 100%);
+  min-height: 4px;
+  transition: height 0.25s ease;
+}
+
+.vdr-chart-bar.is-activity {
+  background: linear-gradient(180deg, #94a3b8 0%, #475569 100%);
+}
+
+.vdr-chart-val {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--vdr-brown);
+  font-variant-numeric: tabular-nums;
+}
+
+.vdr-chart-label {
+  font-size: 0.68rem;
+  color: var(--vdr-muted);
+  white-space: nowrap;
+}
+
+/* ============================================================================
+   Rooms & Photos Catalog
+   ============================================================================ */
+.vdr-rooms-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1.25rem;
+  margin-bottom: 1.75rem;
+}
+
+.vdr-room-card {
+  background-color: var(--vdr-surface-pure);
+  border: 1px solid var(--vdr-border);
+  border-radius: 4px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.vdr-room-cover {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background-color: #161310;
+  overflow: hidden;
+}
+
+.vdr-room-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vdr-room-cover-meta {
+  position: absolute;
+  inset-inline: 0.75rem;
+  bottom: 0.65rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.vdr-room-cover-tag {
+  background-color: rgba(22, 19, 16, 0.85);
+  color: #fffdf9;
+  border: 1px solid rgba(226, 184, 87, 0.45);
+  padding: 0.2rem 0.55rem;
+  border-radius: 3px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.vdr-room-body {
+  padding: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  flex: 1;
+}
+
+/* ============================================================================
+   Stay Calendar (Asia/Kolkata)
+   ============================================================================ */
+.vdr-cal-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.vdr-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.vdr-cal-weekday {
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--vdr-muted);
+  padding: 0.35rem 0;
+}
+
+.vdr-cal-day {
+  min-height: 76px;
+  padding: 0.4rem;
+  border: 1px solid var(--vdr-border);
+  border-radius: 4px;
+  background-color: var(--vdr-surface-pure);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.vdr-cal-day:hover {
+  border-color: var(--vdr-gold-bright);
+}
+
+.vdr-cal-day.is-selected {
+  border: 2px solid var(--vdr-gold-bright);
+  background-color: rgba(197, 155, 67, 0.12);
+}
+
+.vdr-cal-day.is-today .vdr-cal-num {
+  background-color: var(--vdr-sidebar-bg);
+  color: var(--vdr-gold-light);
+  padding: 0.08rem 0.38rem;
+  border-radius: 9999px;
+}
+
+.vdr-cal-day.is-outside {
+  opacity: 0.42;
+  background-color: var(--vdr-canvas);
+}
+
+.vdr-cal-num {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--vdr-brown);
+}
+
+.vdr-cal-markers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  width: 100%;
+}
+
+.vdr-cal-dot {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 0.08rem 0.3rem;
+  border-radius: 3px;
+  line-height: 1.2;
+}
+
+.vdr-cal-dot.in {
+  background-color: var(--vdr-blue-bg);
+  color: var(--vdr-blue);
+}
+
+.vdr-cal-dot.stay {
+  background-color: var(--vdr-green-bg);
+  color: var(--vdr-green);
+}
+
+.vdr-cal-dot.out {
+  background-color: var(--vdr-amber-bg);
+  color: var(--vdr-amber);
+}
+
+/* ============================================================================
+   Responsive Breakpoints (1280px, 960px, 768px, 390px, 360px)
+   ============================================================================ */
+.vdr-drawer-backdrop {
+  display: none;
+}
+
+@media (max-width: 1180px) {
+  .vdr-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vdr-rooms-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vdr-beds-board {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .vdr-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .vdr-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    z-index: 90;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+  }
+
+  .vdr-sidebar.is-open {
+    transform: translateX(0);
+  }
+
+  .vdr-sidebar-close-btn {
+    display: inline-flex;
+  }
+
+  .vdr-drawer-backdrop.is-open {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background-color: rgba(22, 19, 16, 0.55);
+    z-index: 85;
+  }
+
+  .vdr-menu-toggle {
+    display: inline-flex;
+  }
+
+  .vdr-mobile-tabs {
+    display: flex;
+  }
+
+  .vdr-cal-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .vdr-topbar {
+    padding: 0.8rem 1rem;
+  }
+  .vdr-content {
+    padding: 1rem 0.85rem 2rem;
+  }
+  .vdr-panel {
+    padding: 1rem;
+  }
+  .vdr-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .vdr-rooms-board {
+    grid-template-columns: 1fr;
+  }
+  .vdr-beds-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vdr-filter-grid {
+    grid-template-columns: 1fr;
+  }
+  .vdr-rooms-catalog {
+    grid-template-columns: 1fr;
+  }
+  .vdr-booking-actions {
+    max-width: none;
+    justify-content: flex-start;
+  }
+  .vdr-cal-day {
+    min-height: 58px;
+    padding: 0.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vdr-kpi-card,
+  .vdr-sidebar,
+  .vdr-nav-item,
+  .vdr-btn,
+  .vdr-chart-bar {
+    transition: none !important;
+  }
+}
