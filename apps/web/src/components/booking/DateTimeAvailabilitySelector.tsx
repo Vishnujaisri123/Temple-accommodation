@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   getKolkataTodayString,
   getAvailableTimeSlots,
@@ -65,6 +65,7 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
   const [confirmedSoldOutMap, setConfirmedSoldOutMap] = useState<Record<string, boolean>>({});
+  const requestSeqRef = useRef<number>(0);
 
   // 1. Dynamic Available Time Slots calculation in Asia/Kolkata
   const availableSlots: TimeSlot[] = useMemo(() => {
@@ -107,8 +108,11 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
 
   // 3. Live Availability Fetch whenever Date, Time, or Duration changes
   useEffect(() => {
+    const seq = ++requestSeqRef.current;
+
     if (!checkInIso || !checkOutIso) {
       const clearTimer = window.setTimeout(() => {
+        if (seq !== requestSeqRef.current) return;
         setAvailability(null);
         setAvailabilityError(null);
         setLoadingAvailability(false);
@@ -123,9 +127,12 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
     const timeoutId = window.setTimeout(() => controller.abort(), 8000);
 
     const fetchAvailability = async () => {
-      if (!isMounted) return;
+      if (!isMounted || seq !== requestSeqRef.current) return;
+      // Clear stale results immediately when stay details change
+      setAvailability(null);
       setLoadingAvailability(true);
       setAvailabilityError(null);
+      onAvailabilityChange?.(null);
       onAvailabilityStateChange?.({ loading: true, error: null });
 
       try {
@@ -135,7 +142,7 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
         });
         const data = await res.json();
 
-        if (!isMounted) return;
+        if (!isMounted || seq !== requestSeqRef.current) return;
 
         if (res.ok && data.success && data.summary) {
           const combined: AvailabilityData = {
@@ -169,7 +176,7 @@ export const DateTimeAvailabilitySelector: React.FC<DateTimeAvailabilitySelector
           onAvailabilityStateChange?.({ loading: false, error: msg });
         }
       } catch (err: unknown) {
-        if (!isMounted) return;
+        if (!isMounted || seq !== requestSeqRef.current) return;
         const isAbort = err instanceof Error && err.name === 'AbortError';
         const msg = isAbort
           ? 'Availability check timed out. Please retry.'

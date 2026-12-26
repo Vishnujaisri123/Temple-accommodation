@@ -14,6 +14,7 @@ import {
   type AccommodationItem
 } from '../data/accommodations';
 import { PrasadamHighlight } from '../components/common/PrasadamHighlight';
+import { SiteFooter } from '../components/common/SiteFooter';
 import {
   parseFiltersFromSearchParams,
   saveNonPersonalFilters,
@@ -155,6 +156,7 @@ const Booking: React.FC = () => {
   const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [bookingResponse, setBookingResponse] = useState<BookingResponseData | null>(null);
+  const [checkoutMode, setCheckoutMode] = useState<'TEST' | 'LIVE'>('TEST');
   const [holdRemainingSeconds, setHoldRemainingSeconds] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -293,16 +295,42 @@ const Booking: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [routeMatchedAcc, selectedAccId]);
 
+  const isTargetedRoomEntry = Boolean(id || initialAccQuery);
+
   const activeAccommodation = useMemo(
     () => accommodations.find((a) => a._id === selectedAccId) || accommodations[0] || null,
     [accommodations, selectedAccId]
   );
 
-  // Filtered accommodations based on user toggle
+  // Filtered accommodations based on user toggle (or scoped solely to chosen room on /book/:id)
   const displayedAccommodations = useMemo(() => {
+    if (isTargetedRoomEntry && activeAccommodation) {
+      return [activeAccommodation];
+    }
     if (accommodationFilter === 'ALL') return accommodations;
     return accommodations.filter((a) => a.type === accommodationFilter);
-  }, [accommodations, accommodationFilter]);
+  }, [isTargetedRoomEntry, activeAccommodation, accommodations, accommodationFilter]);
+
+  // Confirmed backend-available alternatives shown ONLY when targeted room is unavailable
+  const confirmedAlternatives = useMemo(() => {
+    if (!activeAccommodation || !liveAvailability || availabilityState.loading || availabilityState.error) {
+      return [];
+    }
+    const availPrivateIds = Array.isArray(liveAvailability.privateRooms?.availableIds)
+      ? liveAvailability.privateRooms.availableIds
+      : [];
+
+    return accommodations.filter((candidate) => {
+      if (candidate._id === activeAccommodation._id || !candidate.active) return false;
+      if (candidate.type === 'PRIVATE_ROOM') {
+        return availPrivateIds.includes(candidate._id);
+      }
+      if (candidate.type === 'HALL') {
+        return (liveAvailability.hall?.available || 0) > 0;
+      }
+      return false;
+    });
+  }, [accommodations, activeAccommodation, liveAvailability, availabilityState.loading, availabilityState.error]);
 
   // Individual Hall Beds mapped strictly by bedNumber & real MongoDB Bed._id
   const hallBeds = useMemo(() => {
@@ -650,7 +678,13 @@ const Booking: React.FC = () => {
 
       const orderData = await orderRes.json();
       if (!orderRes.ok || !orderData.success) {
+        if (orderRes.status === 409 && orderData.holdExpired) {
+          setHoldRemainingSeconds(0);
+        }
         throw new Error(orderData.message || 'Failed to create Razorpay order.');
+      }
+      if (orderData.mode === 'LIVE' || orderData.mode === 'TEST') {
+        setCheckoutMode(orderData.mode);
       }
 
       const sanitizedPhone = phone.replace(/[^0-9]/g, '').slice(-10);
@@ -806,35 +840,13 @@ const Booking: React.FC = () => {
   }, [checkInDate, checkInTime, durationHours]);
 
   return (
-    <div style={{ padding: '7rem 1.5rem 5rem', maxWidth: '880px', margin: '0 auto' }}>
+    <div className="vdr-ed-scope" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', overflowX: 'clip' }}>
+      <div className="vdr-ed-page vdr-ed-page--narrow">
       {/* Sanctuary Reservation Header */}
-      <div style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
-        <span
-          style={{
-            display: 'block',
-            fontSize: '0.78rem',
-            letterSpacing: '0.2em',
-            textTransform: 'uppercase',
-            color: 'var(--color-secondary)',
-            fontWeight: 600,
-            marginBottom: '0.6rem'
-          }}
-        >
-          Sri Venkateswara Swamy Sanctuary
-        </span>
-        <h1
-          style={{
-            fontFamily: 'Cormorant Garamond, serif',
-            fontSize: 'clamp(2.2rem, 4vw, 3rem)',
-            fontWeight: 500,
-            color: 'var(--color-primary)',
-            margin: '0 0 0.5rem 0',
-            lineHeight: 1.15
-          }}
-        >
-          Book Your Temple Stay
-        </h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.98rem', maxWidth: '580px', margin: '0 auto' }}>
+      <div className="vdr-ed-page-header" style={{ marginBottom: '2rem' }}>
+        <span className="vdr-ed-eyebrow">Sri Venkateswara Swamy Sanctuary</span>
+        <h1>Book Your Temple Stay</h1>
+        <p>
           Select your Vadapalli room or shared hall bed, check-in slot in IST, and complete your reservation securely with Razorpay.
         </p>
       </div>
@@ -1006,15 +1018,7 @@ const Booking: React.FC = () => {
         </div>
       )}
 
-      <div
-        className="card"
-        style={{
-          padding: 'clamp(1.5rem, 4vw, 2.5rem)',
-          backgroundColor: '#FFFFFF',
-          border: '1px solid var(--border-color)',
-          borderRadius: 'var(--radius-sm)'
-        }}
-      >
+      <div className="vdr-ed-panel">
         {/* ==================================================== */}
         {/* STEP 1: DATE, TIME, INVENTORY & GUEST DETAILS */}
         {/* ==================================================== */}
@@ -1034,7 +1038,7 @@ const Booking: React.FC = () => {
               >
                 <div>
                   <label
-                    htmlFor="acc-type-select"
+                    htmlFor={isTargetedRoomEntry ? undefined : 'acc-type-select'}
                     style={{
                       display: 'block',
                       fontSize: '1.05rem',
@@ -1044,14 +1048,30 @@ const Booking: React.FC = () => {
                       margin: 0
                     }}
                   >
-                    1. Select Accommodation Type
+                    {isTargetedRoomEntry ? '1. Selected Accommodation' : '1. Select Accommodation Type'}
                   </label>
                   <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                    Choose between private rooms (₹700–₹1,000 / 12h) or individual hall beds (₹300 / 12h).
+                    {isTargetedRoomEntry
+                      ? 'Choose your check-in date, arrival time, and duration below to confirm live availability for this stay.'
+                      : 'Choose between private rooms (₹700–₹1,000 / 12h) or individual hall beds (₹300 / 12h).'}
                   </p>
                 </div>
 
-                {/* Filter Tabs */}
+                {/* Filter Tabs (shown only on generic /book entry) */}
+                {isTargetedRoomEntry ? (
+                  <Link
+                    to={`/book${buildFilterQueryString({
+                      checkInDate,
+                      checkInTime,
+                      durationHours,
+                      accommodationType: 'ALL'
+                    })}`}
+                    className="vdr-ed-text-link"
+                    style={{ fontSize: '0.8rem' }}
+                  >
+                    Browse all rooms
+                  </Link>
+                ) : (
                 <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                   <button
                     type="button"
@@ -1108,9 +1128,11 @@ const Booking: React.FC = () => {
                     Hall Beds (₹300)
                   </button>
                 </div>
+                )}
               </div>
 
-              {/* Direct Dropdown Option Field */}
+              {/* Direct Dropdown Option Field (hidden on targeted /book/:id entry) */}
+              {!isTargetedRoomEntry && (
               <div
                 style={{
                   marginBottom: '1.25rem',
@@ -1157,6 +1179,7 @@ const Booking: React.FC = () => {
                   ))}
                 </select>
               </div>
+              )}
 
               {/* Inventory Loading, Failure Retry & Unavailable Unit Alerts */}
               {loadingInitial && (
@@ -1313,15 +1336,16 @@ const Booking: React.FC = () => {
                         }
                       }}
                       style={{
-                        padding: '1.15rem',
-                        borderRadius: 'var(--radius-sm)',
-                        border: isSelected ? '2px solid var(--color-primary)' : '1px solid var(--border-color)',
-                        backgroundColor: isSelected ? 'var(--bg-sandstone-light)' : '#FFFFFF',
+                        padding: '1rem',
+                        borderRadius: '18px',
+                        border: isSelected ? '2px solid var(--vdr-brown)' : '1px solid var(--vdr-sand)',
+                        backgroundColor: isSelected ? 'var(--vdr-ivory)' : '#FFFFFF',
                         cursor: 'pointer',
                         transition: 'all 0.2s ease',
                         position: 'relative',
                         display: 'flex',
-                        flexDirection: 'column'
+                        flexDirection: 'column',
+                        boxShadow: isSelected ? '0 10px 26px -14px rgba(73, 56, 43, 0.28)' : 'none'
                       }}
                     >
                       <img
@@ -1336,7 +1360,7 @@ const Booking: React.FC = () => {
                           height: 'auto',
                           aspectRatio: '16 / 9',
                           objectFit: 'cover',
-                          borderRadius: 'var(--radius-sm)',
+                          borderRadius: '12px',
                           marginBottom: '0.85rem',
                           display: 'block'
                         }}
@@ -1480,6 +1504,103 @@ const Booking: React.FC = () => {
                   );
                 })}
               </div>
+
+              {/* Unavailable Targeted Room -> Confirmed Available Alternatives */}
+              {isTargetedRoomEntry &&
+                activeAccommodation &&
+                !loadingInitial &&
+                !availabilityState.loading &&
+                !availabilityState.error &&
+                (Boolean(liveAvailability) || isRequestedUnitInactiveOrOffline) &&
+                isSelectionUnavailable && (
+                  <div
+                    role="region"
+                    aria-label="Available alternative accommodations"
+                    data-testid="booking-alternatives-panel"
+                    style={{
+                      marginTop: '1.25rem',
+                      padding: '1.15rem 1.25rem',
+                      borderRadius: '16px',
+                      border: '1px solid rgba(180, 83, 9, 0.35)',
+                      backgroundColor: '#FFFBEB'
+                    }}
+                  >
+                    <p
+                      style={{
+                        margin: '0 0 0.85rem',
+                        fontSize: '0.9rem',
+                        fontWeight: 600,
+                        color: '#92400E',
+                        lineHeight: 1.5
+                      }}
+                    >
+                      {activeAccommodation.name} is unavailable for this stay window.
+                      {confirmedAlternatives.length > 0
+                        ? ' Select one of these confirmed available alternatives for the same date and time:'
+                        : liveAvailability
+                          ? ' No other rooms or hall beds are available for this stay. Please choose a different check-in date or arrival time below.'
+                          : ' Select a check-in date and arrival time below to check confirmed alternatives.'}
+                    </p>
+
+                    {confirmedAlternatives.length > 0 && (
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                          gap: '0.75rem'
+                        }}
+                      >
+                        {confirmedAlternatives.map((alt) => {
+                          const altIsHall = alt.type === 'HALL';
+                          const availBeds = liveAvailability?.hall?.available || 0;
+                          const totalBeds = liveAvailability?.hall?.total || 5;
+                          return (
+                            <div
+                              key={alt._id}
+                              data-testid={`alternative-unit-${getCanonicalAccommodationSlug(alt)}`}
+                              style={{
+                                padding: '0.9rem 1rem',
+                                borderRadius: '14px',
+                                backgroundColor: '#FFFFFF',
+                                border: '1px solid var(--border-color)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '0.4rem'
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
+                                <strong style={{ color: 'var(--color-primary)', fontFamily: 'var(--font-serif)', fontSize: '1.12rem' }}>
+                                  {alt.name}
+                                </strong>
+                                <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600, color: 'var(--color-primary)', fontSize: '0.92rem' }}>
+                                  ₹{alt.pricePerDay}
+                                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontFamily: 'var(--font-family)', fontWeight: 400 }}>
+                                    {altIsHall ? '/bed/12h' : '/12h'}
+                                  </span>
+                                </span>
+                              </div>
+                              <div style={{ fontSize: '0.76rem', color: '#15803D', fontWeight: 600 }}>
+                                {altIsHall
+                                  ? `${availBeds} of ${totalBeds} hall beds open`
+                                  : 'Available for this stay'}
+                              </div>
+                              <div style={{ marginTop: '0.35rem' }}>
+                                <button
+                                  type="button"
+                                  className="vdr-btn vdr-btn--compact"
+                                  style={{ width: '100%' }}
+                                  onClick={() => handleSelectAccommodation(alt._id)}
+                                >
+                                  {altIsHall ? 'Choose Hall Beds' : `Choose ${alt.name}`}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
             </div>
 
             {/* 2. Date, Time & Live Availability Component */}
@@ -2099,7 +2220,9 @@ const Booking: React.FC = () => {
                 marginBottom: '1rem'
               }}
             >
-              Razorpay Test Mode Active • 15-Minute Hold Locked
+              {checkoutMode === 'LIVE'
+                ? 'Secure Razorpay Checkout • 15-Minute Hold Locked'
+                : 'Razorpay Test Mode Active • 15-Minute Hold Locked'}
             </div>
 
             <h2
@@ -2174,23 +2297,21 @@ const Booking: React.FC = () => {
                 type="button"
                 onClick={handleRazorpayCheckout}
                 disabled={isProcessingPayment || (holdRemainingSeconds !== null && holdRemainingSeconds <= 0)}
-                className="btn-primary"
+                aria-busy={isProcessingPayment}
+                className="vdr-btn"
                 style={{
                   width: '100%',
-                  padding: '1.05rem',
                   fontSize: '0.95rem',
-                  letterSpacing: '0.08em',
-                  opacity: isProcessingPayment || (holdRemainingSeconds !== null && holdRemainingSeconds <= 0) ? 0.6 : 1,
-                  cursor:
-                    isProcessingPayment || (holdRemainingSeconds !== null && holdRemainingSeconds <= 0)
-                      ? 'not-allowed'
-                      : 'pointer'
+                  letterSpacing: '0.06em'
                 }}
               >
                 {isProcessingPayment
                   ? 'Awaiting Razorpay Checkout...'
-                  : `Pay ₹${bookingResponse.totalAmount.toLocaleString('en-IN')} with Razorpay`}
+                  : `Pay Securely — ₹${bookingResponse.totalAmount.toLocaleString('en-IN')}`}
               </button>
+              <p style={{ margin: '-0.35rem 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                UPI, Cards &amp; Netbanking via official Razorpay Checkout
+              </p>
 
               <button
                 type="button"
@@ -2239,6 +2360,8 @@ const Booking: React.FC = () => {
           </div>
         )}
       </div>
+      </div>
+      <SiteFooter activeFilters={{ checkInDate, checkInTime, durationHours, accommodationType: accommodationFilter }} />
     </div>
   );
 };

@@ -84,7 +84,7 @@ html.lenis, html.lenis body {
 }
 
 html {
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   background-color: var(--bg-main);
 }
 

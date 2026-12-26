@@ -43,48 +43,9 @@ export const LadduIcon: React.FC<{ size?: number }> = ({ size = 20 }) => (
   </svg>
 );
 
-/**
- * Reusable distinct illustration of a temple pulihora leaf packet.
- */
-export const PulihoraPacketIcon: React.FC<{ size?: number }> = ({ size = 20 }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    aria-hidden="true"
-    focusable="false"
-    style={{ display: 'block', flexShrink: 0 }}
-  >
-    {/* Banana-leaf folded packet */}
-    <path
-      d="M5 7.5L12 4.5L19 7.5L20.5 17.5C20.6 18.4 19.9 19.2 19 19.2H5C4.1 19.2 3.4 18.4 3.5 17.5L5 7.5Z"
-      fill="#3E6B38"
-      stroke="#84B877"
-      strokeWidth="1.1"
-      strokeLinejoin="round"
-    />
-    {/* Inner turmeric pulihora fold highlight */}
-    <path
-      d="M6.2 8.2L12 5.9L17.8 8.2L12 10.6L6.2 8.2Z"
-      fill="#E2B857"
-      fillOpacity="0.92"
-    />
-    {/* Leaf rib & tied gold thread */}
-    <path
-      d="M4.3 13.4H19.7"
-      stroke="#E2B857"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-    />
-    <circle cx="12" cy="13.4" r="1.6" fill="#E2B857" stroke="#161310" strokeWidth="0.7" />
-  </svg>
-);
-
 export const PrasadamItemIcon: React.FC<{ kind: PrasadamIconKind; size?: number }> = ({
-  kind,
   size = 20
-}) => (kind === 'pulihora' ? <PulihoraPacketIcon size={size} /> : <LadduIcon size={size} />);
+}) => <LadduIcon size={size} />;
 
 interface PrasadamHighlightProps {
   unit: Pick<AccommodationItem, '_id' | 'name' | 'type' | 'slug'> | string;

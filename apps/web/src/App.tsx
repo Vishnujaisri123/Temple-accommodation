@@ -1,8 +1,10 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { useAuth } from './context/authContextStore';
 import { SmoothScrollProvider } from './components/common/SmoothScrollProvider';
+import { PageTransitionProvider } from './context/PageTransitionContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { SeoManager } from './components/seo/SeoManager';
 import Navbar from './components/Navbar';
@@ -90,12 +92,16 @@ const AppContent = () => {
 
 export function AppShell() {
   return (
-    <AuthProvider>
-      <SmoothScrollProvider>
-        <SeoManager />
-        <AppContent />
-      </SmoothScrollProvider>
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <SmoothScrollProvider>
+          <PageTransitionProvider>
+            <SeoManager />
+            <AppContent />
+          </PageTransitionProvider>
+        </SmoothScrollProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }
 

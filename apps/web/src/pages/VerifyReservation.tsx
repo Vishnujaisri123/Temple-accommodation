@@ -7,6 +7,7 @@ import {
   PROPERTY_WHATSAPP_DISPLAY
 } from '../config/siteConfig';
 import { PrasadamHighlight } from '../components/common/PrasadamHighlight';
+import { SiteFooter } from '../components/common/SiteFooter';
 
 interface VerifiedPublicPayload {
   valid: boolean;
@@ -93,22 +94,20 @@ const VerifyReservation: React.FC = () => {
   const isPendingConfirm = result?.status === 'PENDING_CONFIRMATION';
 
   return (
-    <div style={{ padding: '7rem 1.5rem 5rem', maxWidth: '640px', margin: '0 auto' }}>
+    <div className="vdr-ed-scope" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', overflowX: 'clip' }}>
+      <div className="vdr-ed-page vdr-ed-page--compact">
       <div
-        className="card"
+        className="vdr-ed-panel"
         style={{
-          padding: '2.25rem 1.75rem',
-          backgroundColor: '#FFFFFF',
           border: `1.5px solid ${
             loading
-              ? 'var(--border-color)'
+              ? 'var(--vdr-sand)'
               : isValid
                 ? '#86EFAC'
                 : isPendingConfirm
                   ? '#93C5FD'
                   : '#FCA5A5'
-          }`,
-          borderRadius: 'var(--radius-sm)'
+          }`
         }}
       >
         <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
@@ -267,6 +266,8 @@ const VerifyReservation: React.FC = () => {
           </a>
         </div>
       </div>
+      </div>
+      <SiteFooter />
     </div>
   );
 };

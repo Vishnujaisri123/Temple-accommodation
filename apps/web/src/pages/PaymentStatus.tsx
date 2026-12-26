@@ -7,6 +7,7 @@ import {
   PROPERTY_WHATSAPP_DISPLAY
 } from '../config/siteConfig';
 import { PrasadamHighlight } from '../components/common/PrasadamHighlight';
+import { SiteFooter } from '../components/common/SiteFooter';
 import { downloadBookingPdf } from '../utils/bookingPdf';
 
 interface PaymentBookingDetails {
@@ -183,8 +184,9 @@ const PaymentStatus: React.FC = () => {
   const tokenQuery = urlToken ? `&token=${encodeURIComponent(urlToken)}` : '';
 
   return (
-    <div style={{ padding: '7.5rem 1.5rem 5rem', maxWidth: '640px', margin: '0 auto', textAlign: 'center' }}>
-      <div className="card" style={{ padding: '3rem 2rem', backgroundColor: '#FFFFFF', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+    <div className="vdr-ed-scope" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', overflowX: 'clip' }}>
+      <div className="vdr-ed-page vdr-ed-page--compact" style={{ textAlign: 'center' }}>
+        <div className="vdr-ed-panel" style={{ padding: 'clamp(2rem, 4vw, 3rem) clamp(1.25rem, 3vw, 2.25rem)' }}>
         {viewState === 'POLLING' && (
           <div>
             <div style={{ fontSize: '2.5rem', marginBottom: '1rem' }}>⏳</div>
@@ -229,8 +231,9 @@ const PaymentStatus: React.FC = () => {
                 type="button"
                 onClick={handleDownloadPdf}
                 disabled={downloadingPdf}
-                className="btn-primary"
-                style={{ width: '100%', padding: '0.9rem 1.5rem', fontSize: '0.9rem' }}
+                aria-busy={downloadingPdf}
+                className="vdr-btn"
+                style={{ width: '100%', fontSize: '0.9rem' }}
               >
                 {downloadingPdf ? 'Preparing Booking PDF...' : 'Download Booking PDF'}
               </button>
@@ -345,6 +348,8 @@ const PaymentStatus: React.FC = () => {
           </Link>
         </div>
       </div>
+      </div>
+      <SiteFooter />
     </div>
   );
 };

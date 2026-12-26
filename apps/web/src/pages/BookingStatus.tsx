@@ -7,6 +7,7 @@ import {
   PROPERTY_WHATSAPP_DISPLAY
 } from '../config/siteConfig';
 import { PrasadamHighlight } from '../components/common/PrasadamHighlight';
+import { SiteFooter } from '../components/common/SiteFooter';
 import { downloadBookingPdf } from '../utils/bookingPdf';
 
 interface BookingDetail {
@@ -308,33 +309,12 @@ const BookingStatus: React.FC = () => {
     (booking.bookingStatus === 'PENDING_PAYMENT' || booking.bookingStatus === 'CONFIRMATION_PENDING');
 
   return (
-    <div style={{ padding: '7.5rem 1.5rem 5rem', maxWidth: '720px', margin: '0 auto' }}>
-      <div style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
-        <span
-          style={{
-            display: 'block',
-            fontSize: '0.75rem',
-            letterSpacing: '0.2em',
-            textTransform: 'uppercase',
-            color: 'var(--color-secondary)',
-            fontWeight: 600,
-            marginBottom: '0.5rem'
-          }}
-        >
-          Verified Guest Portal
-        </span>
-        <h1
-          style={{
-            fontFamily: 'Cormorant Garamond, serif',
-            fontSize: 'clamp(2rem, 4vw, 2.75rem)',
-            fontWeight: 500,
-            color: 'var(--color-primary)',
-            margin: '0 0 0.5rem'
-          }}
-        >
-          Check Reservation Status
-        </h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', margin: 0 }}>
+    <div className="vdr-ed-scope" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', overflowX: 'clip' }}>
+      <div className="vdr-ed-page vdr-ed-page--compact">
+      <div className="vdr-ed-page-header" style={{ marginBottom: '2rem' }}>
+        <span className="vdr-ed-eyebrow">Verified Guest Portal</span>
+        <h1>Check Reservation Status</h1>
+        <p>
           Enter your Booking Reference ID and registered mobile number to securely view your stay status.
         </p>
       </div>
@@ -342,11 +322,8 @@ const BookingStatus: React.FC = () => {
       {/* Verified Lookup Form */}
       <form
         onSubmit={handleSubmit}
+        className="vdr-ed-panel"
         style={{
-          backgroundColor: '#FFFFFF',
-          padding: '1.75rem',
-          borderRadius: 'var(--radius-sm)',
-          border: '1px solid var(--border-color)',
           marginBottom: '2rem'
         }}
       >
@@ -474,15 +451,7 @@ const BookingStatus: React.FC = () => {
 
       {/* Verified Booking Card */}
       {booking && statusBadge && (
-        <div
-          className="card"
-          style={{
-            backgroundColor: '#FFFFFF',
-            border: '1px solid var(--border-color)',
-            borderRadius: 'var(--radius-sm)',
-            padding: '2rem'
-          }}
-        >
+        <div className="vdr-ed-panel">
           <div
             style={{
               display: 'flex',
@@ -567,8 +536,9 @@ const BookingStatus: React.FC = () => {
                 type="button"
                 onClick={handleDownloadPdf}
                 disabled={downloadingPdf}
-                className="btn-primary"
-                style={{ width: '100%', padding: '0.9rem 1.4rem', fontSize: '0.9rem' }}
+                aria-busy={downloadingPdf}
+                className="vdr-btn"
+                style={{ width: '100%', fontSize: '0.9rem' }}
               >
                 {downloadingPdf ? 'Preparing Booking PDF...' : 'Download Booking PDF'}
               </button>
@@ -678,6 +648,8 @@ const BookingStatus: React.FC = () => {
           </div>
         </div>
       )}
+      </div>
+      <SiteFooter />
     </div>
   );
 };

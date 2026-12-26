@@ -471,6 +471,133 @@ async function runTests() {
       'Duplicate x-razorpay-event-id ignored idempotently'
     );
 
+    // Out-of-order payment.failed webhook must NEVER downgrade an already verified/captured payment
+    const outOfOrderFailPayload = JSON.stringify({
+      event: 'payment.failed',
+      payload: {
+        payment: {
+          entity: {
+            id: paymentId,
+            order_id: storedOrderId,
+            error_description: 'Delayed network failure event'
+          }
+        }
+      }
+    });
+    const outOfOrderFailSig = crypto
+      .createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET!)
+      .update(outOfOrderFailPayload)
+      .digest('hex');
+    const outOfOrderFailRes = await jsonRequest(baseUrl, 'POST', '/api/payments/razorpay/webhook', outOfOrderFailPayload, {
+      'Content-Type': 'application/json',
+      'x-razorpay-signature': outOfOrderFailSig,
+      'x-razorpay-event-id': 'evt_ooo_fail_001'
+    });
+    const afterOooBooking = await Booking.findOne({ razorpayOrderId: storedOrderId });
+    assert(
+      outOfOrderFailRes.status === 200 && afterOooBooking?.paymentStatus === 'VERIFIED',
+      'Out-of-order payment.failed webhook does not downgrade captured/verified payment'
+    );
+
+    // Refund webhook records refund status & INR amount without deleting booking history
+    const refundPayload = JSON.stringify({
+      event: 'refund.processed',
+      payload: {
+        refund: {
+          entity: {
+            id: 'rfnd_test_001',
+            payment_id: paymentId,
+            amount: expectedRoom1Paise,
+            currency: 'INR',
+            status: 'processed'
+          }
+        }
+      }
+    });
+    const refundSig = crypto
+      .createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET!)
+      .update(refundPayload)
+      .digest('hex');
+    const refundRes = await jsonRequest(baseUrl, 'POST', '/api/payments/razorpay/webhook', refundPayload, {
+      'Content-Type': 'application/json',
+      'x-razorpay-signature': refundSig,
+      'x-razorpay-event-id': 'evt_refund_001'
+    });
+    const afterRefundBooking = await Booking.findOne({ razorpayOrderId: storedOrderId });
+    assert(
+      refundRes.status === 200 &&
+        refundRes.body.recordedRefund === true &&
+        Boolean(afterRefundBooking?.reconciliationNotes?.includes('rfnd_test_001')),
+      'refund.processed webhook records refund reference and preserves booking record'
+    );
+
+    // Production fail-closed check: if upstream Razorpay payment fetch returns null, return 502 for retry
+    const prevNodeEnvForWh = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const prevKeyId = process.env.RAZORPAY_KEY_ID;
+    const prevKeySecret = process.env.RAZORPAY_KEY_SECRET;
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_failclosedcheck';
+    process.env.RAZORPAY_KEY_SECRET = 'test_secret_failclosedcheck';
+    RazorpayService.setMockHandler({
+      onCreateOrder: async (payload) => {
+        const id = `order_test_${String(orderCounter++).padStart(4, '0')}`;
+        return { id, amount: payload.amount, currency: payload.currency, status: 'created' };
+      },
+      onFetchPayment: async () => null
+    });
+    const unfetchablePayload = JSON.stringify({
+      event: 'payment.captured',
+      payload: {
+        payment: {
+          entity: {
+            id: 'pay_missing_upstream_999',
+            order_id: storedOrderId,
+            amount: expectedRoom1Paise,
+            currency: 'INR',
+            status: 'captured'
+          }
+        }
+      }
+    });
+    const unfetchableSig = crypto
+      .createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET!)
+      .update(unfetchablePayload)
+      .digest('hex');
+    const failClosedRes = await jsonRequest(baseUrl, 'POST', '/api/payments/razorpay/webhook', unfetchablePayload, {
+      'Content-Type': 'application/json',
+      'x-forwarded-proto': 'https',
+      'x-razorpay-signature': unfetchableSig,
+      'x-razorpay-event-id': 'evt_failclosed_001'
+    });
+    RazorpayService.setMockHandler({
+      onCreateOrder: async (payload) => {
+        const id = `order_test_${String(orderCounter++).padStart(4, '0')}`;
+        return { id, amount: payload.amount, currency: payload.currency, status: 'created' };
+      },
+      onFetchPayment: async (paymentId) => {
+        const rec = capturedPayments.get(paymentId);
+        if (!rec) {
+          throw new Error(`Mock payment ${paymentId} not found`);
+        }
+        return {
+          id: paymentId,
+          order_id: rec.order_id,
+          amount: rec.amount,
+          currency: rec.currency,
+          status: rec.status
+        };
+      }
+    });
+    process.env.NODE_ENV = prevNodeEnvForWh;
+    if (prevKeyId === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = prevKeyId;
+    if (prevKeySecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = prevKeySecret;
+    assert(
+      failClosedRes.status === 502 && failClosedRes.body.success === false,
+      'Production webhook fails closed (HTTP 502 retryable) when upstream payment fetch returns null'
+    );
+
     // Amount mismatch check
     const mismatchHold = await BookingService.createBookingHold({
       customerName: 'Mismatch Guest',
@@ -878,15 +1005,18 @@ async function runTests() {
     // Verify prasadam calculations across all 4 room/hall units (no price change)
     assert(
       getPrasadamInclusionText({ name: 'Room 1', type: 'PRIVATE_ROOM' }).cardText ===
-        '2 free laddus, 2 free pulihora packets' &&
-        getPrasadamInclusionText({ name: 'Room 1', type: 'PRIVATE_ROOM' }).cardRows.length === 2,
-      'Room 1 prasadam inclusion matches exact wording with 2 rows'
+        '3 free laddus' &&
+        getPrasadamInclusionText({ name: 'Room 1', type: 'PRIVATE_ROOM' }).cardRows.length === 1 &&
+        getPrasadamInclusionText({ name: 'Room 2', type: 'PRIVATE_ROOM' }).cardText ===
+          '3 free laddus' &&
+        getPrasadamInclusionText({ name: 'Room 2', type: 'PRIVATE_ROOM' }).cardRows.length === 1,
+      'Room 1 and Room 2 prasadam inclusions show "3 free laddus" with 1 laddu row'
     );
     assert(
       getPrasadamInclusionText({ name: 'Room 3 (Mini)', type: 'PRIVATE_ROOM' }).cardText ===
         '2 free laddus' &&
         getPrasadamInclusionText({ name: 'Room 3 (Mini)', type: 'PRIVATE_ROOM' }).cardRows.length === 1,
-      'Room 3 (Mini) prasadam inclusion matches exact wording with 1 laddu row'
+      'Room 3 (Mini) prasadam inclusion shows "2 free laddus" with 1 laddu row'
     );
     assert(
       getPrasadamInclusionText({ name: 'Hall', type: 'HALL' }).cardText ===

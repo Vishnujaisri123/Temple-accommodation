@@ -1,0 +1,1871 @@
+/* =========================================================================
+   VDR Motion & Interaction System (Scoped below homepage GLB opening)
+   Motion reference: https://floral-flossy.vercel.app/
+   - PillNav dual-face label roll + expanding circular fill + active dot
+   - Shared "See the plants"-inspired squircle button + hover border lap
+   - Trending-style fixed-aspect clipped photo wipe + sequenced text reveal
+   - Masked heading rise & restrained stagger via IntersectionObserver
+   - Closing "Venkata Durga Rooms" character-by-character wordmark reveal
+   Strictly scoped so zero rules affect the opening GLB experience.
+   ========================================================================= */
+
+@property --vdr-sheen-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+/* ---------- 1. Smoothly retire sticky <header> ONLY after scrolling past GLB ---------- */
+body[data-vdr-pillnav-active='true'] > #root > div > header {
+  transform: translateY(-110%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
+/* ---------- 2. Compact Floating VDR Pill Navigation ---------- */
+.vdr-pnav {
+  position: fixed;
+  top: 14px;
+  left: clamp(12px, 3vw, 36px);
+  right: clamp(12px, 3vw, 36px);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-18px);
+  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  --vdr-pn-h: 52px;
+  --vdr-pn-roll: 2.2em;
+}
+
+.vdr-pnav--visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.vdr-pnav__surface {
+  background: rgba(26, 23, 21, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 14px 36px -14px rgba(18, 14, 10, 0.48),
+    inset 0 0 0 1px rgba(226, 184, 87, 0.28),
+    inset 0 1px 0 rgba(247, 244, 237, 0.14);
+  pointer-events: auto;
+}
+
+.vdr-pnav__logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  height: var(--vdr-pn-h);
+  padding: 0 18px 0 8px;
+  border-radius: 999px;
+  color: #F7F4ED;
+  text-decoration: none;
+  flex-shrink: 0;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vdr-pnav__logo:hover {
+  color: #E2B857;
+  transform: translateY(-1px);
+}
+
+.vdr-pnav__logo img {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1.5px solid #C99A3B;
+  object-fit: cover;
+  display: block;
+}
+
+.vdr-pnav__logo-text {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: #F7F4ED;
+}
+
+.vdr-pnav__bar {
+  display: flex;
+  align-items: center;
+  height: var(--vdr-pn-h);
+  padding: 5px;
+  border-radius: 999px;
+  min-width: 0;
+}
+
+.vdr-pnav__list {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  height: 100%;
+}
+
+.vdr-pnav__slot {
+  position: relative;
+  display: flex;
+}
+
+.vdr-pnav__item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(247, 244, 237, 0.06);
+  color: #F7F4ED;
+  font-family: var(--font-family);
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow: inset 0 0 0 1px rgba(247, 244, 237, 0.06);
+  transition: color 250ms ease;
+}
+
+.vdr-pnav__item--owner {
+  background: rgba(201, 154, 59, 0.16);
+  color: #E2B857;
+  box-shadow: inset 0 0 0 1px rgba(226, 184, 87, 0.34);
+}
+
+.vdr-pnav__fill {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  z-index: -1;
+  width: 210%;
+  height: 210%;
+  margin: -105% 0 0 -105%;
+  border-radius: 50%;
+  background: #E8DFD0;
+  transform: scale(0);
+  transition: transform 360ms cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+}
+
+.vdr-pnav__face,
+.vdr-pnav__face-alt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vdr-pnav__face-alt {
+  position: absolute;
+  inset: 0;
+  color: #1A1715;
+  font-weight: 600;
+  transform: translateY(var(--vdr-pn-roll));
+}
+
+.vdr-pnav__item:hover .vdr-pnav__fill,
+.vdr-pnav__item:focus-visible .vdr-pnav__fill,
+.vdr-pnav__item[aria-current='page'] .vdr-pnav__fill {
+  transform: scale(1);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vdr-pnav__item:hover .vdr-pnav__face,
+.vdr-pnav__item:focus-visible .vdr-pnav__face,
+.vdr-pnav__item[aria-current='page'] .vdr-pnav__face {
+  transform: translateY(calc(var(--vdr-pn-roll) * -1));
+  transition-duration: 480ms;
+}
+
+.vdr-pnav__item:hover .vdr-pnav__face-alt,
+.vdr-pnav__item:focus-visible .vdr-pnav__face-alt,
+.vdr-pnav__item[aria-current='page'] .vdr-pnav__face-alt {
+  transform: translateY(0);
+  transition-duration: 480ms;
+}
+
+.vdr-pnav__dot {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 999px;
+  background: #1A1715;
+  pointer-events: none;
+}
+
+.vdr-pnav__toggle {
+  display: none;
+  place-items: center;
+  width: var(--vdr-pn-h);
+  height: var(--vdr-pn-h);
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  color: #F7F4ED;
+  cursor: pointer;
+}
+
+.vdr-pnav__burger {
+  position: relative;
+  width: 18px;
+  height: 11px;
+}
+
+.vdr-pnav__line {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 1.5px;
+  border-radius: 2px;
+  background: currentColor;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), top 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vdr-pnav__line--top {
+  top: 1px;
+}
+
+.vdr-pnav__line--bottom {
+  top: 9px;
+}
+
+.vdr-pnav__toggle[aria-expanded='true'] .vdr-pnav__line--top {
+  top: 5px;
+  transform: rotate(45deg);
+}
+
+.vdr-pnav__toggle[aria-expanded='true'] .vdr-pnav__line--bottom {
+  top: 5px;
+  transform: rotate(-45deg);
+}
+
+.vdr-pnav__panel {
+  position: absolute;
+  top: 62px;
+  left: 0;
+  right: 0;
+  border-radius: 24px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transform-origin: top center;
+  animation: vdrNavPanelIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes vdrNavPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.vdr-pnav__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 50px;
+  padding: 0 18px;
+  border-radius: 16px;
+  border: 0;
+  width: 100%;
+  text-align: left;
+  background: rgba(247, 244, 237, 0.06);
+  color: #F7F4ED;
+  font-family: var(--font-family);
+  font-size: 0.96rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+.vdr-pnav__row[aria-current='page'],
+.vdr-pnav__row:hover,
+.vdr-pnav__row:focus-visible {
+  background: #E8DFD0;
+  color: #1A1715;
+}
+
+.vdr-pnav__logo:focus-visible,
+.vdr-pnav__item:focus-visible,
+.vdr-pnav__toggle:focus-visible,
+.vdr-pnav__row:focus-visible {
+  outline: 2.5px solid #E2B857;
+  outline-offset: 2px;
+}
+
+@media (max-width: 960px) {
+  .vdr-pnav__bar {
+    display: none;
+  }
+
+  .vdr-pnav__toggle {
+    display: inline-grid;
+  }
+}
+
+/* ---------- 3. Shared "See the plants"-inspired VDR Button System ---------- */
+.vdr-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 50px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 18px;
+  background-color: #49382B;
+  color: #F7F4ED;
+  font-family: var(--font-family);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  line-height: 1.55;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  isolation: isolate;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 2px rgba(226, 184, 87, 0.32);
+  transition: background-color 300ms ease, color 220ms ease, transform 500ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms ease;
+}
+
+.vdr-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.8px;
+  background: conic-gradient(
+    from var(--vdr-sheen-angle),
+    transparent 0deg,
+    transparent 240deg,
+    rgba(226, 184, 87, 0.4) 285deg,
+    rgba(252, 232, 166, 0.96) 330deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+
+.vdr-btn:hover:not(:disabled)::before,
+.vdr-btn:focus-visible:not(:disabled)::before {
+  opacity: 1;
+  animation: vdrBorderLap 900ms cubic-bezier(0.45, 0, 0.55, 1) forwards;
+}
+
+@keyframes vdrBorderLap {
+  from {
+    --vdr-sheen-angle: 0deg;
+  }
+  to {
+    --vdr-sheen-angle: 360deg;
+  }
+}
+
+.vdr-btn:hover:not(:disabled) {
+  background-color: #32251B;
+  color: #FFFFFF;
+}
+
+.vdr-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.vdr-btn:focus-visible {
+  outline: 3px solid #C99A3B;
+  outline-offset: 3px;
+}
+
+.vdr-btn--secondary {
+  background-color: #FFFFFF;
+  color: #49382B;
+  box-shadow: inset 0 0 0 1.5px rgba(73, 56, 43, 0.28);
+}
+
+.vdr-btn--secondary:hover:not(:disabled) {
+  background-color: #FAF6EE;
+  color: #262521;
+  box-shadow: inset 0 0 0 1.5px rgba(165, 138, 92, 0.72);
+}
+
+.vdr-btn--gold {
+  background-color: #C99A3B;
+  color: #161310;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 244, 212, 0.45);
+}
+
+.vdr-btn--gold:hover:not(:disabled) {
+  background-color: #B48629;
+  color: #161310;
+}
+
+.vdr-btn--ivory {
+  background-color: #E8DFD0;
+  color: #1A1715;
+  box-shadow: inset 0 0 0 1.5px rgba(247, 244, 237, 0.5);
+}
+
+.vdr-btn--ivory:hover:not(:disabled) {
+  background-color: #FFFFFF;
+  color: #1A1715;
+}
+
+.vdr-btn--compact {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 0.78rem;
+  border-radius: 14px;
+}
+
+.vdr-btn--icon {
+  width: 50px;
+  height: 50px;
+  min-height: 50px;
+  padding: 0;
+  border-radius: 18px;
+  background-color: #FFFFFF;
+  color: #49382B;
+  box-shadow: inset 0 0 0 1.5px rgba(73, 56, 43, 0.16), 0 8px 20px -12px rgba(26, 23, 21, 0.25);
+}
+
+.vdr-btn--icon:hover:not(:disabled) {
+  background-color: #49382B;
+  color: #F7F4ED;
+  box-shadow: inset 0 0 0 1.5px rgba(226, 184, 87, 0.5);
+}
+
+/* Compact 3D Temple Viewer Controls (Front View & Rotate 90°) */
+.vdr-btn--viewer,
+html[data-theme='dark'] .vdr-btn--viewer {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 14px;
+  font-size: 0.82rem;
+  background-color: rgba(24, 18, 14, 0.86);
+  color: #F7F4ED;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 0 0 2px rgba(226, 184, 87, 0.42), 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+
+.vdr-btn--viewer:hover:not(:disabled),
+html[data-theme='dark'] .vdr-btn--viewer:hover:not(:disabled) {
+  background-color: rgba(42, 31, 22, 0.94);
+  color: #FFFFFF;
+}
+
+.vdr-btn--viewer-active,
+html[data-theme='dark'] .vdr-btn--viewer-active {
+  background-color: #5C3F28;
+  color: #FBE4A4;
+  box-shadow: inset 0 0 0 2px rgba(226, 184, 87, 0.78), 0 6px 18px rgba(0, 0, 0, 0.36);
+}
+
+.vdr-btn--viewer-active:hover:not(:disabled),
+html[data-theme='dark'] .vdr-btn--viewer-active:hover:not(:disabled) {
+  background-color: #49311E;
+  color: #FFF4D4;
+}
+
+.vdr-btn:disabled,
+.vdr-btn[aria-disabled='true'] {
+  opacity: 0.48;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* ---------- 4. Masked Heading & Staggered Text Reveals ---------- */
+.vdr-reveal-mask {
+  overflow: hidden;
+  display: block;
+}
+
+.vdr-reveal-line {
+  display: block;
+  transform: translateY(108%);
+  opacity: 0;
+  transition: transform 720ms cubic-bezier(0.16, 1, 0.3, 1), opacity 520ms ease;
+  transition-delay: var(--vdr-delay, 0ms);
+}
+
+.vdr-reveal-line--in {
+  transform: translateY(0);
+  opacity: 1;
+}
+
+/* ---------- 5. Trending-Style Interactive Rooms Showcase ---------- */
+.vdr-trending {
+  width: 100%;
+}
+
+.vdr-trending__spotlight {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(300px, 0.88fr);
+  gap: clamp(1.25rem, 2.8vw, 2.5rem);
+  align-items: start;
+  background-color: #FFFFFF;
+  border: 1px solid #E8DFD0;
+  border-radius: 28px;
+  padding: clamp(12px, 1.6vw, 20px);
+  box-shadow: 0 24px 52px -28px rgba(38, 37, 33, 0.26);
+  margin-bottom: clamp(1.35rem, 2.4vw, 2rem);
+}
+
+.vdr-trending__preview-col,
+.vdr-detail-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.vdr-preview-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.vdr-preview-actions .vdr-btn {
+  width: 100%;
+}
+
+.vdr-trending__frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 20px;
+  overflow: hidden;
+  background-color: #1A1715;
+  isolation: isolate;
+}
+
+.vdr-trending__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+  user-select: none;
+}
+
+.vdr-trending__incoming {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  will-change: clip-path, transform;
+}
+
+.vdr-trending__frame-badge {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.34rem 0.78rem;
+  border-radius: 999px;
+  background-color: rgba(26, 23, 21, 0.84);
+  color: #E2B857;
+  border: 1px solid rgba(226, 184, 87, 0.45);
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.vdr-trending__info {
+  padding: clamp(0.6rem, 1.8vw, 1.4rem) clamp(0.5rem, 1.4vw, 1.1rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.vdr-trending__seq {
+  transition: opacity 380ms ease, transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--vdr-seq-delay, 0ms);
+}
+
+.vdr-trending__info--entering .vdr-trending__seq {
+  opacity: 0;
+  transform: translateY(14px);
+}
+
+.vdr-trending__info--settled .vdr-trending__seq {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.vdr-trending__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1.95rem, 3.3vw, 2.85rem);
+  font-weight: 500;
+  line-height: 1.06;
+  color: #49382B;
+}
+
+.vdr-trending__rate {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  padding: 3px;
+  border-radius: 999px;
+  background-color: #1A1715;
+  color: #E8DFD0;
+}
+
+.vdr-trending__rate-amt {
+  background-color: #F7F4ED;
+  color: #1A1715;
+  border-radius: 999px;
+  padding: 0.32rem 0.78rem;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.vdr-trending__rate-unit {
+  padding: 0 0.75rem 0 0.5rem;
+  font-size: 0.76rem;
+  letter-spacing: 0.04em;
+  color: #E2B857;
+}
+
+.vdr-trending__desc {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.65;
+  color: #665F55;
+}
+
+.vdr-trending__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  align-items: center;
+  margin-top: 0.2rem;
+}
+
+.vdr-trending__row {
+  list-style: none;
+  margin: 0;
+  padding: 6px 2px 14px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(0.8rem, 1.5vw, 1.25rem);
+}
+
+.vdr-trending__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background-color: #F7F4ED;
+  border: 1.5px solid #E8DFD0;
+  border-radius: 22px;
+  padding: 10px 10px 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, box-shadow 260ms ease, background-color 220ms ease;
+}
+
+.vdr-trending__card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(165, 138, 92, 0.78);
+  box-shadow: 0 18px 34px -20px rgba(38, 37, 33, 0.28);
+}
+
+.vdr-trending__card--active {
+  background-color: #FFFFFF;
+  border-color: #49382B;
+  box-shadow: 0 18px 38px -18px rgba(73, 56, 43, 0.3), 0 0 0 1px rgba(201, 154, 59, 0.45);
+}
+
+.vdr-trending__card-photo {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 15px;
+  overflow: hidden;
+  background-color: #1A1715;
+}
+
+.vdr-trending__card-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vdr-trending__card:hover .vdr-trending__card-photo img {
+  transform: scale(1.05);
+}
+
+.vdr-trending__card-num {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 0.2rem 0.52rem;
+  border-radius: 999px;
+  background: rgba(26, 23, 21, 0.8);
+  color: #E2B857;
+  font-family: var(--font-display);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+.vdr-trending__card-select {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  width: 100%;
+}
+
+.vdr-trending__card-select:focus-visible {
+  outline: 2.5px solid #C99A3B;
+  outline-offset: 4px;
+  border-radius: 12px;
+}
+
+.vdr-trending__card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.72rem 0.25rem 0.25rem;
+}
+
+.vdr-trending__card-name {
+  font-family: var(--font-serif);
+  font-size: 1.24rem;
+  font-weight: 600;
+  color: #49382B;
+  line-height: 1.15;
+}
+
+.vdr-trending__card-price {
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #1A1715;
+  white-space: nowrap;
+}
+
+.vdr-trending__card-sub {
+  margin: 0;
+  padding: 0 0.25rem;
+  font-size: 0.76rem;
+  color: #665F55;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (max-width: 1020px) {
+  .vdr-trending__spotlight {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 820px) {
+  .vdr-trending__row {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y;
+    padding: 8px 4px 16px;
+    gap: 12px;
+    scrollbar-width: none;
+  }
+
+  .vdr-trending__row::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Show a peek of the next card on mobile */
+  .vdr-trending__card {
+    flex: 0 0 82%;
+    scroll-snap-align: start;
+  }
+}
+
+@media (max-width: 520px) {
+  .vdr-preview-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vdr-trending__actions .vdr-btn {
+    width: 100%;
+  }
+}
+
+/* ---------- 6. Closing "Venkata Durga Rooms" Wordmark Reveal ---------- */
+.vdr-wordmark {
+  max-width: 1320px;
+  margin: clamp(2rem, 4.5vw, 3.5rem) auto 0;
+  padding: 0 0.25rem 0.16em;
+  text-align: center;
+  line-height: 1.06;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: clamp(0.65rem, 2.2vw, 1.85rem);
+  row-gap: 0.15rem;
+  position: relative;
+  z-index: 2;
+}
+
+.vdr-wordmark__word {
+  display: inline-flex;
+  overflow: hidden;
+  padding: 0.08em 0.04em 0.24em;
+}
+
+.vdr-wordmark__char {
+  display: inline-block;
+  font-family: var(--font-serif);
+  font-size: clamp(2.35rem, 7.6vw, 6.8rem);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  color: #E8DFD0;
+  will-change: transform, color;
+  transform-origin: bottom left;
+  transition: color 240ms ease;
+}
+
+.vdr-wordmark__char--initial {
+  font-family: var(--font-display);
+  color: #E2B857;
+  font-weight: 600;
+}
+
+.vdr-wordmark__char--hidden {
+  transform: translateY(115%) rotate(5deg);
+}
+
+.vdr-wordmark__char--settled {
+  transform: none;
+}
+
+/* ---------- 7. Reduced Motion Fallbacks ---------- */
+@media (prefers-reduced-motion: reduce) {
+  body[data-vdr-pillnav-active='true'] > #root > div > header,
+  .vdr-pnav,
+  .vdr-pnav__fill,
+  .vdr-pnav__face,
+  .vdr-pnav__face-alt,
+  .vdr-pnav__line,
+  .vdr-pnav__panel,
+  .vdr-btn,
+  .vdr-btn::before,
+  .vdr-reveal-line,
+  .vdr-trending__seq,
+  .vdr-trending__card,
+  .vdr-trending__card-photo img,
+  .vdr-wordmark__char {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .vdr-reveal-line {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .vdr-btn:hover:not(:disabled)::before,
+  .vdr-btn:focus-visible:not(:disabled)::before {
+    opacity: 0 !important;
+  }
+
+  .vdr-btn:active:not(:disabled) {
+    transform: none !important;
+  }
+
+  .vdr-trending__seq {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .vdr-wordmark__char--hidden {
+    transform: none !important;
+  }
+
+  .vdr-garden__stem {
+    transition: none !important;
+  }
+}
+
+/* ---------- 8. Page Transition Contour Curtain ---------- */
+.vdr-page-wipe {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 120;
+  pointer-events: none;
+}
+
+.vdr-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- 9. Scrolling Swami Banner (matches Floral Flossy #ribbon metrics) ---------- */
+.vdr-swami-banner {
+  position: relative;
+  width: 100%;
+  background-color: #0F0C09;
+  color: #F7F4ED;
+  border-top: 1px solid rgba(226, 184, 87, 0.28);
+  border-bottom: 1px solid rgba(226, 184, 87, 0.28);
+  overflow: hidden;
+  user-select: none;
+  isolation: isolate;
+}
+
+html[data-theme='dark'] .vdr-swami-banner {
+  background-color: #090706;
+  border-color: rgba(226, 184, 87, 0.34);
+}
+
+.vdr-swami-banner__track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+}
+
+.vdr-swami-banner__group {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.vdr-swami-banner__phrase {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-family);
+  font-size: clamp(19px, 2vw, 29px);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  color: #F7F4ED;
+  white-space: nowrap;
+  padding: clamp(15px, 1.5vw, 21px) 0;
+}
+
+.vdr-swami-banner__phrase--telugu {
+  font-family: var(--font-telugu);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.vdr-swami-banner__italic {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: 1.22em;
+  line-height: 0;
+  letter-spacing: 0;
+  margin: 0 0.08em;
+  color: #F7E7BE;
+}
+
+.vdr-swami-banner__sep {
+  width: clamp(26px, 2.5vw, 36px);
+  height: clamp(26px, 2.5vw, 36px);
+  margin: 0 clamp(20px, 2.2vw, 34px);
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center 26%;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(226, 184, 87, 0.72);
+  box-shadow: 0 0 12px rgba(226, 184, 87, 0.28);
+  background-color: #1A1410;
+}
+
+.vdr-swami-banner__toggle {
+  position: absolute;
+  top: 50%;
+  right: clamp(8px, 1.6vw, 18px);
+  transform: translateY(-50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 184, 87, 0.52);
+  background-color: rgba(15, 12, 9, 0.9);
+  color: #E2B857;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  transition: background-color 200ms ease, color 200ms ease, transform 200ms ease;
+}
+
+.vdr-swami-banner__toggle:hover {
+  background-color: #E2B857;
+  color: #15110D;
+}
+
+.vdr-swami-banner__toggle:focus-visible {
+  outline: 3px solid #E2B857;
+  outline-offset: 2px;
+}
+
+.vdr-swami-banner__static {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(15px, 1.5vw, 21px) 1rem;
+  gap: 0.4rem 0;
+}
+
+.vdr-swami-banner__static .vdr-swami-banner__phrase {
+  padding: 4px 0;
+}
+
+/* ---------- 10. Interactive Closing Sacred Garden (above Homepage Footer) ---------- */
+.vdr-garden {
+  position: relative;
+  width: 100%;
+  min-height: clamp(460px, 60vh, 620px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: clamp(2.6rem, 5vw, 4rem) clamp(1rem, 3vw, 2.5rem) 0;
+  overflow: hidden;
+  background: radial-gradient(
+      circle at 50% 54%,
+      rgba(226, 184, 87, 0.24) 0%,
+      rgba(66, 52, 34, 0.34) 36%,
+      rgba(24, 34, 24, 0.92) 78%,
+      #141B14 100%
+    ),
+    #1A2119;
+  color: #F7F4ED;
+  border-top: 1px solid rgba(226, 184, 87, 0.28);
+  touch-action: pan-y;
+  isolation: isolate;
+}
+
+.vdr-garden__glow {
+  position: absolute;
+  top: 52%;
+  left: 50%;
+  width: min(560px, 82vw);
+  height: min(560px, 82vw);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(242, 204, 114, 0.26) 0%,
+    rgba(201, 154, 59, 0.08) 48%,
+    transparent 72%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+.vdr-garden__heading {
+  position: relative;
+  z-index: 3;
+  text-align: center;
+  max-width: 620px;
+  pointer-events: none;
+}
+
+.vdr-garden__telugu {
+  display: block;
+  font-family: var(--font-telugu);
+  font-size: clamp(1.05rem, 1.8vw, 1.3rem);
+  color: #E2B857;
+  margin-bottom: 0.3rem;
+}
+
+.vdr-garden__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1.85rem, 3.6vw, 2.75rem);
+  font-weight: 500;
+  color: #F7F4ED;
+  line-height: 1.1;
+}
+
+.vdr-garden__sub {
+  margin: 0.5rem 0 0;
+  font-size: 0.88rem;
+  color: #D7D1C3;
+  line-height: 1.5;
+}
+
+.vdr-garden__stage {
+  position: relative;
+  z-index: 2;
+  width: min(520px, 92vw);
+  height: clamp(320px, 44vh, 430px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  margin-top: 0.5rem;
+  margin-bottom: 24px;
+  pointer-events: none;
+}
+
+.vdr-garden__canvas-wrap {
+  width: 100%;
+  height: 100%;
+}
+
+.vdr-garden__fallback {
+  width: min(320px, 76vw);
+  height: 92%;
+  border-radius: 160px 160px 18px 18px;
+  overflow: hidden;
+  border: 1.5px solid rgba(226, 184, 87, 0.55);
+  box-shadow: 0 22px 52px -18px rgba(0, 0, 0, 0.65), 0 0 36px rgba(226, 184, 87, 0.16);
+  background-color: #16110D;
+}
+
+.vdr-garden__fallback-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+
+.vdr-garden__flora {
+  position: absolute;
+  inset: auto 0 18px 0;
+  height: 250px;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.vdr-garden__stem {
+  position: absolute;
+  bottom: -6px;
+  transform-origin: bottom center;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.vdr-garden__stem svg {
+  display: block;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35));
+}
+
+.vdr-garden__turf {
+  position: absolute;
+  left: -4%;
+  right: -4%;
+  bottom: -18px;
+  height: 58px;
+  background: radial-gradient(ellipse at 50% 100%, #3E5936 0%, #243820 55%, #162214 100%);
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  box-shadow: inset 0 4px 12px rgba(226, 184, 87, 0.12);
+  pointer-events: none;
+  z-index: 5;
+}
+
+@media (max-width: 720px) {
+  .vdr-garden {
+    min-height: 440px;
+    padding-top: 2.25rem;
+  }
+
+  .vdr-garden__stage {
+    height: 290px;
+    margin-bottom: 34px;
+  }
+
+  .vdr-garden__flora {
+    height: 165px;
+    bottom: 14px;
+  }
+
+  .vdr-garden__stem svg {
+    transform: scale(0.72);
+    transform-origin: bottom center;
+  }
+
+  .vdr-garden__stem--bottom {
+    opacity: 0.9;
+  }
+
+  .vdr-swami-banner__toggle {
+    width: 34px;
+    height: 34px;
+    right: 6px;
+  }
+}
+
+/* ---------- 11. Horizontal Scroll-Snap Room Showcase (Floral Flossy #trending adapted) ---------- */
+.vdr-carousel {
+  width: 100%;
+}
+
+.vdr-carousel__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin-bottom: clamp(1.35rem, 2.5vw, 2rem);
+}
+
+.vdr-carousel__head-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.vdr-carousel__arrows {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.vdr-carousel__row {
+  list-style: none;
+  margin: 0 calc(var(--vdr-gut, 24px) * -1);
+  padding: 12px var(--vdr-gut, 24px) 24px;
+  display: flex;
+  gap: clamp(14px, 1.6vw, 24px);
+  overflow-x: auto;
+  overflow-y: visible;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--vdr-gut, 24px);
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.vdr-carousel__row::-webkit-scrollbar {
+  display: none;
+}
+
+.vdr-carousel__card {
+  flex: 0 0 clamp(286px, 24.5vw, 352px);
+  display: flex;
+  flex-direction: column;
+  background-color: var(--vdr-ivory, #F7F4ED);
+  border: 1px solid var(--vdr-sand, #E8DFD0);
+  border-radius: 26px;
+  padding: 12px 12px 16px;
+  scroll-snap-align: start;
+  box-shadow: 0 18px 36px -22px rgba(38, 37, 33, 0.24);
+  transition: box-shadow 450ms ease, border-color 260ms ease, background-color 260ms ease;
+}
+
+.vdr-carousel__card:hover {
+  border-color: rgba(165, 138, 92, 0.72);
+  box-shadow: 0 26px 48px -22px rgba(38, 37, 33, 0.32);
+}
+
+.vdr-carousel__media {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background-color: #1A1715;
+  cursor: pointer;
+}
+
+.vdr-carousel__media:focus-visible {
+  outline: 3px solid #C99A3B;
+  outline-offset: 3px;
+}
+
+.vdr-carousel__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+  transition: transform 900ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vdr-carousel__card:hover .vdr-carousel__img {
+  transform: scale(1.045);
+}
+
+.vdr-carousel__num {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 0.22rem 0.56rem;
+  border-radius: 999px;
+  background-color: rgba(26, 23, 21, 0.84);
+  border: 1px solid rgba(226, 184, 87, 0.45);
+  color: #E2B857;
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+.vdr-carousel__body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 0.65rem;
+  padding: 0.9rem 0.3rem 0;
+  min-width: 0;
+}
+
+.vdr-carousel__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: nowrap;
+}
+
+.vdr-trending-card__rate-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 2px;
+  border-radius: 999px;
+  background-color: #1A1715;
+  color: #E8DFD0;
+  white-space: nowrap;
+}
+
+.vdr-trending-card__rate-amt {
+  background-color: #FFFFFF;
+  color: #1A1715;
+  border-radius: 999px;
+  padding: 0.24rem 0.58rem;
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.vdr-trending-card__rate-unit {
+  padding: 0 0.52rem 0 0.38rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  color: #E2B857;
+}
+
+.vdr-carousel__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1.38rem, 1.9vw, 1.65rem);
+  font-weight: 600;
+  line-height: 1.14;
+  color: var(--vdr-brown, #49382B);
+}
+
+.vdr-carousel__title-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: color 200ms ease;
+}
+
+.vdr-carousel__title-btn:hover {
+  color: var(--vdr-gold, #A58A5C);
+}
+
+.vdr-carousel__title-btn:focus-visible {
+  outline: 2.5px solid #C99A3B;
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.vdr-carousel__desc {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.56;
+  color: var(--vdr-muted, #665F55);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.vdr-carousel__actions {
+  margin-top: auto;
+  padding-top: 0.45rem;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.vdr-carousel__details-btn {
+  appearance: none;
+  background: transparent;
+  border: 1px solid rgba(73, 56, 43, 0.28);
+  border-radius: 14px;
+  min-height: 44px;
+  padding: 0 12px;
+  font-family: var(--font-family);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--vdr-brown, #49382B);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 200ms ease, background-color 200ms ease, color 200ms ease;
+}
+
+.vdr-carousel__details-btn:hover {
+  border-color: var(--vdr-gold-bright, #C99A3B);
+  background-color: rgba(165, 138, 92, 0.08);
+}
+
+.vdr-carousel__details-btn:focus-visible {
+  outline: 2.5px solid #C99A3B;
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .vdr-carousel__row {
+    scroll-snap-type: x mandatory;
+    gap: 14px;
+    padding-bottom: 18px;
+  }
+
+  /* ~82% card width so the next card peeks in clearly on mobile */
+  .vdr-carousel__card {
+    flex: 0 0 82%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+
+  .vdr-carousel__actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* ---------- 12. Room Detail Dialog (Floral Flossy #view adapted in VDR palette) ---------- */
+.vdr-dialog-root {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(12px, 3vw, 28px);
+}
+
+.vdr-dialog__backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(20, 16, 12, 0.68);
+  animation: vdrDialogFadeIn 280ms ease-out forwards;
+}
+
+.vdr-dialog-root--closing .vdr-dialog__backdrop {
+  animation: vdrDialogFadeOut 240ms ease-in forwards;
+}
+
+.vdr-dialog__sheet {
+  position: relative;
+  z-index: 2;
+  width: min(1080px, 100%);
+  max-height: min(720px, calc(100svh - 40px));
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  background-color: var(--vdr-surface, #FFFFFF);
+  color: var(--vdr-ink, #262521);
+  border-radius: 32px;
+  border: 1px solid var(--vdr-sand, #E8DFD0);
+  box-shadow: 0 40px 90px -28px rgba(10, 8, 6, 0.58);
+  overflow: hidden;
+  animation: vdrDialogSheetIn 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vdr-dialog-root--closing .vdr-dialog__sheet {
+  animation: vdrDialogSheetOut 260ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.vdr-dialog__media {
+  position: relative;
+  order: 2;
+  padding: 14px 14px 14px 0;
+  background-color: var(--vdr-surface, #FFFFFF);
+  min-height: 0;
+}
+
+.vdr-dialog__img {
+  width: 100%;
+  height: 100%;
+  min-height: 360px;
+  object-fit: cover;
+  object-position: center;
+  border-radius: 22px;
+  display: block;
+  background-color: #1A1715;
+}
+
+.vdr-dialog__gallery-btn {
+  position: absolute;
+  left: 16px;
+  bottom: 28px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 184, 87, 0.65);
+  background-color: rgba(20, 16, 12, 0.86);
+  color: #F7F4ED;
+  font-family: var(--font-family);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vdr-dialog__gallery-btn:focus-visible {
+  outline: 2.5px solid #E2B857;
+  outline-offset: 2px;
+}
+
+.vdr-dialog__body {
+  order: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: clamp(24px, 3.2vw, 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+
+.vdr-dialog__stagger {
+  opacity: 0;
+  transform: translateY(14px);
+  animation: vdrDialogRise 520ms cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+  animation-delay: calc(140ms + var(--dlg-i, 0) * 45ms);
+}
+
+.vdr-dialog-root--closing .vdr-dialog__stagger {
+  animation: vdrDialogFadeOut 160ms ease forwards;
+}
+
+.vdr-dialog__title {
+  margin: 0.35rem 0 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1.9rem, 3.4vw, 2.65rem);
+  font-weight: 500;
+  line-height: 1.06;
+  color: var(--vdr-brown, #49382B);
+}
+
+.vdr-dialog__rate-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.vdr-dialog__gst-note {
+  font-size: 0.76rem;
+  color: var(--vdr-muted, #665F55);
+}
+
+.vdr-dialog__filter-note {
+  padding: 0.62rem 0.85rem;
+  border-radius: 12px;
+  background-color: var(--vdr-ivory, #F7F4ED);
+  border: 1px solid var(--vdr-sand, #E8DFD0);
+  font-size: 0.8rem;
+  color: var(--vdr-brown, #49382B);
+}
+
+.vdr-dialog__desc {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.65;
+  color: var(--vdr-muted, #665F55);
+}
+
+.vdr-dialog__specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.vdr-dialog__actions {
+  margin-top: 0.25rem;
+}
+
+.vdr-dialog__footer-link {
+  margin-top: 0.1rem;
+}
+
+.vdr-dialog__close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 6;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid rgba(73, 56, 43, 0.2);
+  background-color: #FFFFFF;
+  color: #262521;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2);
+  transition: transform 200ms ease, background-color 200ms ease, color 200ms ease;
+}
+
+.vdr-dialog__close:hover {
+  background-color: #49382B;
+  color: #F7F4ED;
+  transform: scale(1.04);
+}
+
+.vdr-dialog__close:focus-visible {
+  outline: 3px solid #C99A3B;
+  outline-offset: 2px;
+}
+
+/* Dark Mode for Carousel & Dialog */
+html[data-theme='dark'] .vdr-carousel__card {
+  background-color: #1C1815;
+  border-color: rgba(226, 184, 87, 0.22);
+}
+
+html[data-theme='dark'] .vdr-trending-card__rate-pill {
+  background-color: #2B241E;
+  border: 1px solid rgba(226, 184, 87, 0.34);
+}
+
+html[data-theme='dark'] .vdr-trending-card__rate-amt {
+  background-color: #E2B857;
+  color: #161310;
+}
+
+html[data-theme='dark'] .vdr-carousel__details-btn {
+  border-color: rgba(226, 184, 87, 0.34);
+  color: #F3EEE4;
+}
+
+html[data-theme='dark'] .vdr-carousel__details-btn:hover {
+  background-color: rgba(226, 184, 87, 0.14);
+}
+
+html[data-theme='dark'] .vdr-dialog__sheet,
+html[data-theme='dark'] .vdr-dialog__media {
+  background-color: #1C1815;
+  color: #F3EEE4;
+  border-color: rgba(226, 184, 87, 0.26);
+}
+
+html[data-theme='dark'] .vdr-dialog__title {
+  color: #F3EEE4;
+}
+
+html[data-theme='dark'] .vdr-dialog__close {
+  background-color: #241F1B;
+  color: #F3EEE4;
+  border-color: rgba(226, 184, 87, 0.4);
+}
+
+html[data-theme='dark'] .vdr-dialog__close:hover {
+  background-color: #C99A3B;
+  color: #161310;
+}
+
+@keyframes vdrDialogFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes vdrDialogFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes vdrDialogSheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vdrDialogSheetOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+}
+
+@keyframes vdrDialogRise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 860px) {
+  .vdr-dialog-root {
+    padding: 10px;
+  }
+
+  .vdr-dialog__sheet {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    max-height: calc(100svh - 20px);
+    border-radius: 24px;
+  }
+
+  .vdr-dialog__media {
+    order: 1;
+    padding: 10px 10px 0;
+  }
+
+  .vdr-dialog__img {
+    min-height: 0;
+    height: min(36svh, 290px);
+    border-radius: 18px;
+  }
+
+  .vdr-dialog__body {
+    order: 2;
+    padding: 18px 20px 22px;
+  }
+
+  .vdr-dialog__gallery-btn {
+    left: 20px;
+    bottom: 12px;
+  }
+}
+
+/* ---------- 13. Opening Hero Editorial Headline (shared across 3D, loading & fallback) ---------- */
+.vdr-hero-headline {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(2.85rem, 6.2vw, 5.4rem);
+  font-weight: 500;
+  line-height: 0.98;
+  letter-spacing: -0.025em;
+  color: #FFFDF9;
+  text-align: center;
+}
+
+.vdr-hero-headline__line {
+  display: block;
+  font-style: normal;
+}
+
+.vdr-hero-headline__italic {
+  display: block;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  color: #F6E6BE;
+  letter-spacing: -0.015em;
+}
+
+@media (max-width: 640px) {
+  .vdr-hero-headline {
+    font-size: clamp(2.55rem, 12vw, 3.6rem);
+    line-height: 1.02;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vdr-carousel__card,
+  .vdr-carousel__img,
+  .vdr-carousel__title-btn,
+  .vdr-carousel__details-btn,
+  .vdr-dialog__backdrop,
+  .vdr-dialog__sheet,
+  .vdr-dialog__stagger,
+  .vdr-dialog__close {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

@@ -281,13 +281,8 @@ export class BookingPdfService {
       for (const pRow of prasadamRows) {
         const iconX = startX + 22;
         const iconY = pRowY + 5;
-        if (pRow.icon === 'laddu') {
-          doc.circle(iconX, iconY, 4.5).fillAndStroke('#E2A93B', '#FCE08B');
-          doc.circle(iconX - 1.3, iconY - 1.3, 0.9).fill('#FFF2BE');
-        } else {
-          doc.roundedRect(iconX - 5, iconY - 4.5, 10, 9, 1.5).fillAndStroke('#3E6B38', '#E2B857');
-          doc.moveTo(iconX - 4, iconY).lineTo(iconX + 4, iconY).lineWidth(0.9).stroke('#E2B857');
-        }
+        doc.circle(iconX, iconY, 4.5).fillAndStroke('#E2A93B', '#FCE08B');
+        doc.circle(iconX - 1.3, iconY - 1.3, 0.9).fill('#FFF2BE');
         doc
           .fillColor('#E2B857')
           .font('Helvetica-Bold')

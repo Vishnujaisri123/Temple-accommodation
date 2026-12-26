@@ -846,14 +846,26 @@ router.post('/razorpay/webhook', async (req: Request, res: Response) => {
         return res.status(200).json({ success: true, ignored: true });
       }
 
-      // Server-to-server payment fetch (or fallback to verified webhook entity if mock unavailable in unit test)
+      // Server-to-server payment fetch against Razorpay API.
+      // Fail closed in production so Razorpay retries if the upstream API lookup temporarily fails.
       const fetchedPayment = await RazorpayService.fetchPaymentDetails(paymentId);
+      if (!fetchedPayment && process.env.NODE_ENV === 'production') {
+        securityLogger.warn('API_SERVER_ERROR', {
+          ip: clientIp,
+          details: { provider: 'RAZORPAY', message: 'Upstream payment fetch returned null; requesting webhook retry', orderId, paymentId }
+        });
+        return res.status(502).json({
+          success: false,
+          message: 'Unable to verify payment status with Razorpay API right now.'
+        });
+      }
+
       const verifiedRecord = fetchedPayment || {
         id: paymentId,
         order_id: orderId,
-        amount: Number(paymentEntity.amount),
-        currency: String(paymentEntity.currency || 'INR').toUpperCase(),
-        status: paymentEntity.status || 'captured'
+        amount: Number(paymentEntity?.amount),
+        currency: String(paymentEntity?.currency || '').toUpperCase(),
+        status: paymentEntity?.status
       };
 
       const result = await RazorpayService.processCapturedPayment({
@@ -882,7 +894,7 @@ router.post('/razorpay/webhook', async (req: Request, res: Response) => {
 
       if (orderId) {
         const booking = await Booking.findOne({ razorpayOrderId: orderId });
-        if (booking && booking.paymentStatus !== 'VERIFIED') {
+        if (booking && booking.paymentStatus !== 'VERIFIED' && booking.bookingStatus !== 'CONFIRMED') {
           booking.paymentStatus = 'FAILED';
           booking.adminNotes = `Razorpay payment failed: ${paymentEntity?.error_description || 'declined'}`;
           await booking.save();
@@ -900,6 +912,56 @@ router.post('/razorpay/webhook', async (req: Request, res: Response) => {
       }
 
       return res.status(200).json({ success: true, recordedFailure: true });
+    }
+
+    if (eventType === 'refund.created' || eventType === 'refund.processed' || eventType === 'payment.refunded') {
+      const refundEntity = parsedBody?.payload?.refund?.entity;
+      const refundPaymentId = refundEntity?.payment_id || paymentId;
+
+      if (eventId) {
+        await WebhookEvent.create({
+          eventId,
+          provider: 'RAZORPAY',
+          eventType,
+          orderId,
+          paymentId: refundPaymentId
+        }).catch(() => {});
+      }
+
+      if (refundPaymentId || orderId) {
+        const booking = await Booking.findOne({
+          $or: [
+            ...(refundPaymentId ? [{ razorpayPaymentId: refundPaymentId }, { paymentReference: refundPaymentId }] : []),
+            ...(orderId ? [{ razorpayOrderId: orderId }] : [])
+          ]
+        });
+
+        if (booking) {
+          const refundStatusLabel = eventType === 'refund.processed' ? 'processed' : 'initiated';
+          const refundAmountText = refundEntity?.amount
+            ? ` for ₹${(Number(refundEntity.amount) / 100).toLocaleString('en-IN')}`
+            : '';
+          booking.reconciliationNotes = `Razorpay refund ${refundStatusLabel}${refundAmountText}${refundEntity?.id ? ` (${refundEntity.id})` : ''}.`;
+          if (booking.bookingStatus === 'RECONCILIATION_REQUIRED' || booking.reconciliationStatus === 'NEEDS_RECONCILIATION') {
+            booking.reconciliationStatus = 'RESOLVED_REFUND_NEEDED';
+          }
+          await booking.save();
+
+          await PaymentAuditLog.create({
+            eventType: 'PAYMENT_LATE_CONFLICT_RECONCILIATION',
+            severity: 'INFO',
+            bookingId: booking.bookingId,
+            merchantTransactionId: booking.razorpayOrderId,
+            phonePeTransactionId: refundPaymentId,
+            amountReceived: refundEntity?.amount ? Number(refundEntity.amount) : undefined,
+            currency: refundEntity?.currency ? String(refundEntity.currency).toUpperCase() : 'INR',
+            ip: clientIp,
+            details: { provider: 'RAZORPAY', webhookEvent: eventType, refundId: refundEntity?.id }
+          });
+        }
+      }
+
+      return res.status(200).json({ success: true, recordedRefund: true });
     }
 
     return res.status(200).json({ success: true, ignoredEvent: eventType });

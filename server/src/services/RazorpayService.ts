@@ -45,7 +45,7 @@ export interface RazorpayMockHandler {
     payment_capture: number;
     notes: Record<string, string>;
   }) => Promise<{ id: string; amount: number; currency: string; status: string }>;
-  onFetchPayment?: (paymentId: string) => Promise<RazorpayPaymentRecord>;
+  onFetchPayment?: (paymentId: string) => Promise<RazorpayPaymentRecord | null>;
 }
 
 export interface ProcessPaymentResult {

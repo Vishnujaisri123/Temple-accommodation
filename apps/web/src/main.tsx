@@ -1,5 +1,8 @@
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './styles/vdr-editorial.css'
+import './styles/vdr-motion.css'
+import './styles/vdr-theme.css'
 import App from './App.tsx'
 
 // ----------------------------------------------------

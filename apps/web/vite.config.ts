@@ -5,7 +5,10 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5173
+    port: 5173,
+    watch: {
+      ignored: ['**/dist-ssr/**']
+    }
   },
   build: {
     chunkSizeWarningLimit: 2500,

@@ -181,7 +181,7 @@ export const getUnitPhotoSet = (
 
 export const PRASADAM_HEADING = 'Free prasadam with your stay';
 
-export type PrasadamIconKind = 'laddu' | 'pulihora';
+export type PrasadamIconKind = 'laddu';
 
 export interface PrasadamRow {
   icon: PrasadamIconKind;
@@ -235,7 +235,7 @@ export const getPrasadamInclusion = (
   }
 
   if (slug === 'room-3') {
-    const rows: PrasadamRow[] = [
+    const miniRows: PrasadamRow[] = [
       {
         icon: 'laddu',
         quantityLabel: '2',
@@ -245,34 +245,29 @@ export const getPrasadamInclusion = (
     ];
     return {
       heading: PRASADAM_HEADING,
-      cardRows: rows,
-      reviewRows: rows,
+      cardRows: miniRows,
+      reviewRows: miniRows,
       cardText: '2 free laddus',
       reviewText: '2 free laddus'
     };
   }
 
-  const suiteRows: PrasadamRow[] = [
+  // Room 1 and Room 2 include 3 free laddus per booking
+  const privateRoomRows: PrasadamRow[] = [
     {
       icon: 'laddu',
-      quantityLabel: '2',
+      quantityLabel: '3',
       textAfterQuantity: ' free laddus',
-      fullText: '2 free laddus'
-    },
-    {
-      icon: 'pulihora',
-      quantityLabel: '2',
-      textAfterQuantity: ' free pulihora packets',
-      fullText: '2 free pulihora packets'
+      fullText: '3 free laddus'
     }
   ];
 
   return {
     heading: PRASADAM_HEADING,
-    cardRows: suiteRows,
-    reviewRows: suiteRows,
-    cardText: '2 free laddus, 2 free pulihora packets',
-    reviewText: '2 free laddus & 2 free pulihora packets'
+    cardRows: privateRoomRows,
+    reviewRows: privateRoomRows,
+    cardText: '3 free laddus',
+    reviewText: '3 free laddus'
   };
 };
 
