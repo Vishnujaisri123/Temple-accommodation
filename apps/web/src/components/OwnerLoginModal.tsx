@@ -286,7 +286,7 @@ const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({ isOpen, onClose }) =>
                 id="owner-username"
                 type="text"
                 className="input-field"
-                placeholder="vishnuketa999@gmail.com"
+                placeholder="Enter username / email"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
@@ -302,6 +302,7 @@ const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({ isOpen, onClose }) =>
                 id="owner-password"
                 type="password"
                 className="input-field"
+                placeholder="Enter password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -387,7 +388,7 @@ const OwnerLoginModal: React.FC<OwnerLoginModalProps> = ({ isOpen, onClose }) =>
                 id="owner-recovery-email"
                 type="email"
                 className="input-field"
-                placeholder="vishnuketa999@gmail.com"
+                placeholder="Enter registered email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
