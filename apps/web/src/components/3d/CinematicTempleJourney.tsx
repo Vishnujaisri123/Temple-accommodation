@@ -14,6 +14,7 @@ import {
   FALLBACK_HERO_IMAGE
 } from './templeAssets';
 import { PROPERTY_CONTACT_PHONES, getWhatsappUrl } from '../../config/siteConfig';
+import { ReactAtomIcon } from '../common/ReactAtomIcon';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -425,18 +426,23 @@ const TempleFallbackHero: React.FC<FallbackProps> = ({ onContinue }) => {
           వాడపల్లి శ్రీ వేంకటేశ్వర స్వామి సన్నిధి
         </div>
 
-        <h1
-          className="heading-serif"
+        <h1 className="vdr-hero-headline" style={{ marginBottom: '1rem' }}>
+          <span className="vdr-hero-headline__line">Stay near</span>{' '}
+          <em className="vdr-hero-headline__italic">Vadapalli Temple</em>
+        </h1>
+
+        <p
           style={{
-            fontSize: 'clamp(2.1rem, 4.5vw, 3.4rem)',
-            color: '#F7F4ED',
-            lineHeight: 1.18,
-            marginBottom: '1rem',
-            fontWeight: 500
+            fontSize: '0.78rem',
+            letterSpacing: '0.18em',
+            textTransform: 'uppercase',
+            color: '#E2B857',
+            fontWeight: 600,
+            marginBottom: '0.75rem'
           }}
         >
-          Venkata Durga Rooms (VDR)
-        </h1>
+          Venkata Durga Rooms
+        </p>
 
         <p
           style={{
@@ -462,9 +468,13 @@ const TempleFallbackHero: React.FC<FallbackProps> = ({ onContinue }) => {
               style={{
                 padding: '0.85rem 1.85rem',
                 fontSize: '0.84rem',
-                letterSpacing: '0.1em'
+                letterSpacing: '0.1em',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem'
               }}
             >
+              <ReactAtomIcon size={15} />
               Check Availability &amp; Dates ↓
             </button>
           )}
@@ -475,9 +485,13 @@ const TempleFallbackHero: React.FC<FallbackProps> = ({ onContinue }) => {
             style={{
               padding: '0.85rem 1.85rem',
               fontSize: '0.84rem',
-              letterSpacing: '0.1em'
+              letterSpacing: '0.1em',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem'
             }}
           >
+            <ReactAtomIcon size={15} />
             View Accommodations
           </Link>
 
@@ -488,9 +502,13 @@ const TempleFallbackHero: React.FC<FallbackProps> = ({ onContinue }) => {
               padding: '0.85rem 1.5rem',
               fontSize: '0.84rem',
               borderColor: '#A58A5C',
-              color: '#F7F4ED'
+              color: '#F7F4ED',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem'
             }}
           >
+            <ReactAtomIcon size={15} />
             Reserve Stay
           </Link>
 
@@ -501,9 +519,13 @@ const TempleFallbackHero: React.FC<FallbackProps> = ({ onContinue }) => {
               padding: '0.85rem 1.5rem',
               fontSize: '0.84rem',
               borderColor: 'rgba(232, 223, 208, 0.45)',
-              color: '#E8DFD0'
+              color: '#E8DFD0',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem'
             }}
           >
+            <ReactAtomIcon size={15} />
             Call for directions
           </a>
         </div>
@@ -808,6 +830,7 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
           >
             {/* Top Quick Angle Controls */}
             <div
+              onPointerDown={(e) => e.stopPropagation()}
               style={{
                 position: 'absolute',
                 top: '1.25rem',
@@ -843,7 +866,7 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
                 }}
                 title="Reset to True Front Entrance View"
               >
-                <span>🎯</span> Front View
+                <ReactAtomIcon size={15} /> Front View
               </button>
               <button
                 type="button"
@@ -867,7 +890,7 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
                 }}
                 title="Rotate View by 90°"
               >
-                <span>🔄</span> Rotate 90°
+                <ReactAtomIcon size={15} /> Rotate 90°
               </button>
             </div>
 
@@ -892,17 +915,29 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
               </div>
 
               <h1
-                className="heading-serif"
+                className="vdr-hero-headline"
                 style={{
-                  fontSize: 'clamp(2.4rem, 5.5vw, 4.2rem)',
-                  color: '#FFFDF9',
-                  lineHeight: 1.15,
-                  marginBottom: '1rem',
-                  textShadow: '0 4px 20px rgba(0,0,0,0.8)'
+                  marginBottom: '0.85rem',
+                  textShadow: '0 4px 24px rgba(0,0,0,0.82)'
                 }}
               >
-                Experience Divine Serenity
+                <span className="vdr-hero-headline__line">Stay near</span>{' '}
+                <em className="vdr-hero-headline__italic">Vadapalli Temple</em>
               </h1>
+
+              <p
+                style={{
+                  fontSize: '0.78rem',
+                  letterSpacing: '0.2em',
+                  textTransform: 'uppercase',
+                  color: '#E2B857',
+                  fontWeight: 600,
+                  marginBottom: '0.65rem',
+                  textShadow: '0 2px 12px rgba(0,0,0,0.82)'
+                }}
+              >
+                Venkata Durga Rooms
+              </p>
 
               <p
                 style={{
@@ -1099,10 +1134,13 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
                       fontSize: '0.88rem',
                       backgroundColor: '#701A1E',
                       border: '1px solid #C5A059',
-                      cursor: 'pointer'
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.45rem'
                     }}
                   >
-                    📅 Book Room Below ↓
+                    <ReactAtomIcon size={15} /> Book Room Below ↓
                   </button>
                   <a
                     href={getWhatsappUrl('Namaste, I would like to inquire about temple accommodation at VDR.')}
@@ -1114,10 +1152,13 @@ const CinematicTempleJourney: React.FC<CinematicTempleJourneyProps> = ({ onBookC
                       fontSize: '0.88rem',
                       borderColor: '#C5A059',
                       color: '#FFD700',
-                      cursor: 'pointer'
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.45rem'
                     }}
                   >
-                    💬 WhatsApp
+                    <ReactAtomIcon size={15} /> WhatsApp
                   </a>
                 </div>
               </div>
