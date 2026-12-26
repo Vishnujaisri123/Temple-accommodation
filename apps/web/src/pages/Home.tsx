@@ -21,6 +21,7 @@ import {
 } from '../data/accommodations';
 import { API_BASE } from '../utils/api';
 import { TimedAccommodationCards } from '../components/rooms/TimedAccommodationCards';
+import { ReactAtomIcon } from '../components/common/ReactAtomIcon';
 
 const CinematicTempleJourney = lazy(() => import('../components/3d/CinematicTempleJourney'));
 
@@ -47,26 +48,52 @@ const JourneyPlaceholder: React.FC = () => (
       <div style={{ fontFamily: 'var(--font-telugu)', color: '#A58A5C', fontSize: '1.1rem', marginBottom: '0.6rem' }}>
         వాడపల్లి శ్రీ వేంకటేశ్వర స్వామి సన్నిధి
       </div>
-      <h1
-        className="heading-serif"
+      <h1 className="vdr-hero-headline" style={{ marginBottom: '0.85rem' }}>
+        <span className="vdr-hero-headline__line">Stay near</span>{' '}
+        <em className="vdr-hero-headline__italic">Vadapalli Temple</em>
+      </h1>
+      <p
         style={{
-          fontSize: 'clamp(2.2rem, 4.8vw, 3.6rem)',
-          color: '#F7F4ED',
-          lineHeight: 1.18,
-          marginBottom: '1rem',
-          fontWeight: 500
+          fontSize: '0.78rem',
+          letterSpacing: '0.2em',
+          textTransform: 'uppercase',
+          color: '#E2B857',
+          fontWeight: 600,
+          marginBottom: '0.75rem'
         }}
       >
-        Vadapalli Temple Accommodation
-      </h1>
+        Venkata Durga Rooms
+      </p>
       <p style={{ fontSize: '1.05rem', color: '#E8DFD0', lineHeight: 1.7, maxWidth: '620px', margin: '0 auto 2rem auto', fontWeight: 300 }}>
         Peaceful Vadapalli rooms and devotee community hall lodging just 200 meters from Sri Venkateswara Swamy Temple.
       </p>
       <div style={{ display: 'flex', gap: '0.9rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-        <Link to="/rooms" className="btn btn-gold" style={{ padding: '0.85rem 1.85rem', fontSize: '0.82rem' }}>
+        <Link
+          to="/rooms"
+          className="btn btn-gold"
+          style={{
+            padding: '0.85rem 1.85rem',
+            fontSize: '0.82rem',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.45rem'
+          }}
+        >
+          <ReactAtomIcon size={15} />
           Check Availability &amp; Reserve
         </Link>
-        <Link to="/book/room-1" className="btn btn-primary" style={{ padding: '0.85rem 1.85rem', fontSize: '0.82rem' }}>
+        <Link
+          to="/book/room-1"
+          className="btn btn-primary"
+          style={{
+            padding: '0.85rem 1.85rem',
+            fontSize: '0.82rem',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.45rem'
+          }}
+        >
+          <ReactAtomIcon size={15} />
           Reserve Room 1
         </Link>
       </div>
